@@ -2,7 +2,7 @@
   <header class="ce-banner">
     <div>
       <h1><i class="fa-solid fa-compass"></i> Camp & Exploration</h1>
-      <p>Journey day <strong>{{day}}</strong> &middot; Players choose their own duties. A natural 1 or 20 is a narrative prompt.</p>
+      <p>Players choose their own duties. A natural 1 or 20 is a narrative prompt.</p>
       <p class="ce-progress">Assigned: <strong>{{explorationAssigned}}/{{playerCount}}</strong> exploration &middot; <strong>{{campAssigned}}/{{playerCount}}</strong> campsite &middot; <strong>{{finderCount}}/2</strong> finders</p>
     </div>
     <div class="ce-banner-right">
@@ -12,17 +12,22 @@
         <div class="ce-gm-actions">
           <button type="button" data-ce-action="show-players" title="Open or raise the Camp & Exploration board for every connected player"><i class="fa-solid fa-users"></i> Show to players</button>
           <button type="button" data-ce-action="rest"><i class="fa-solid fa-bed"></i> Party rest</button>
-          <button type="button" data-ce-action="resetDay" class="ce-reset-day"><i class="fa-solid fa-rotate-left"></i> Reset day</button>
-          <button type="button" data-ce-action="advance"><i class="fa-solid fa-forward-step"></i> Next day</button>
+          <button type="button" data-ce-action="resetAssignments"><i class="fa-solid fa-rotate-left"></i> Reset Assignments</button>
+          <button type="button" data-ce-action="newRolls"><i class="fa-solid fa-forward-step"></i> New Rolls</button>
         </div>
       {{/if}}
     </div>
   </header>
-
+  <nav class="ce-tabs" aria-label="Camp and exploration sections">
+    <button type="button" data-ce-tab="exploration" aria-pressed="true" aria-controls="ce-panel-exploration"><i class="fa-solid fa-route" aria-hidden="true"></i> Exploration</button>
+    <button type="button" data-ce-tab="finder" aria-pressed="false" aria-controls="ce-panel-finder"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> Find a Campsite</button>
+    <button type="button" data-ce-tab="camp" aria-pressed="false" aria-controls="ce-panel-camp"><i class="fa-solid fa-campground" aria-hidden="true"></i> Campsite Roles</button>
+  </nav>
+  <div id="ce-panel-exploration" data-ce-panel="exploration">
   <section class="ce-panel ce-pace-panel" aria-label="Travel pace">
     <div class="ce-section-heading">
       <h2><i class="fa-solid fa-person-walking"></i> Travel pace</h2>
-      <p>Applies for journey day {{day}}. Distance is relative to your party's normal travel; no fixed miles.</p>
+      <p>Distance is relative to your party's normal travel; no fixed miles.</p>
     </div>
     <div class="ce-pace-radio" role="radiogroup" aria-label="Party travel pace">
       {{#each paceOptions}}
@@ -33,7 +38,7 @@
         </label>
       {{/each}}
     </div>
-    <p class="ce-footnote">For paired roles, pace offsets a skill's contribution toward the two-skill advantage requirement (e.g. Perception + Stealth at Normal pace no longer qualifies if Stealth is ordinarily proficient). Expertise still qualifies. Slow pace grants advantage on Perception/Survival independently. Skill bonuses stay intact; a second duty imposes separate disadvantage. GM selects the pace; Next Day resets it to Normal.</p>
+    <p class="ce-footnote">For paired roles, pace offsets a skill's contribution toward the two-skill advantage requirement (e.g. Perception + Stealth at Normal pace no longer qualifies if Stealth is ordinarily proficient). Expertise still qualifies. Slow pace grants advantage on Perception/Survival independently. Skill bonuses stay intact; a second duty imposes separate disadvantage. The GM selects the pace.</p>
   </section>
 
   <section class="ce-panel">
@@ -68,7 +73,8 @@
     <details class="ce-reference"><summary>Exploration role reference &amp; guidance</summary><div class="ce-reference-grid">{{#each explorationRoles}}<p><strong>{{name}}</strong><span>{{note}}</span><small>{{guidance}}</small></p>{{/each}}</div></details>
     <p class="ce-footnote">A two-part role needs the first-listed skill (or first-group alternative) AND one complementary skill for advantage. Pace may offset a trained skill so it no longer counts toward that pair; Expertise still counts. The line below the badges previews the DEFAULT check and qualifying pair (0–2). Single-skill roles do not automatically receive advantage for proficiency alone. Slow pace independently grants advantage on Perception/Survival. * identifies first-group skills.</p>
   </section>
-
+  </div>
+  <div id="ce-panel-finder" data-ce-panel="finder" hidden>
   <section class="ce-panel">
     <div class="ce-section-heading">
       <h2><i class="fa-solid fa-map-location-dot"></i> Find a campsite</h2>
@@ -108,11 +114,12 @@
     <details class="ce-reference"><summary>Campsite-finding reference &amp; guidance</summary><div class="ce-reference-grid">{{#each finderRoles}}<p><strong>{{name}}</strong><span>{{note}}</span><small>{{guidance}}</small></p>{{/each}}</div></details>
     <p class="ce-footnote">Two successes: good campsite for a long rest. One success: reasonable campsite, possible long rest (GM decision). Both fail: short rest only. DC 0, 5, 10, 15, 20, 25, 30 are taken from the supplied rules.</p>
   </section>
-
+  </div>
+  <div id="ce-panel-camp" data-ce-panel="camp" hidden>
   <section class="ce-panel">
     <div class="ce-section-heading">
       <h2><i class="fa-solid fa-campground"></i> Campsite roles</h2>
-      <p>Everyone chooses a camp duty, including <em>Full Rest</em> if not taking an active duty. As above, a second duty is optional and carries disadvantage.</p>
+      <p>Everyone chooses a camp duty, including <em>Full Rest</em> if not taking an active duty. A second duty is optional and carries disadvantage.</p>
     </div>
     <div class="ce-scroll">
       <table>
@@ -160,7 +167,7 @@
       <div class="ce-watch-summary">{{#each watchNames}}<p><strong>{{name}}:</strong> {{players}}</p>{{/each}}</div>
     </section>
     <section class="ce-panel">
-      <div class="ce-section-heading"><h2><i class="fa-solid fa-box-open"></i> Supply die</h2><p>Check once per journey day. On a 1 or 2, step the die down one size.</p></div>
+      <div class="ce-section-heading"><h2><i class="fa-solid fa-box-open"></i> Supply die</h2><p>New Rolls reopens this check. On a 1 or 2, step the die down one size.</p></div>
       <div class="ce-supply-die">{{#if supplyExhausted}}Depleted{{else}}d{{supplyDie}}{{/if}}</div>
       <p class="ce-footnote">Resupply to d8: party supplies &middot; d10: pack animals/mounts &middot; d12: wagons/mounts. Dice step down d12 → d10 → d8 → d6 → d4 → depleted.</p>
       {{#if gm}}
@@ -170,10 +177,11 @@
         </div>
         <button type="button" class="ce-muted-button" data-ce-action="reset">Start new expedition</button>
       {{else}}
-        <p class="ce-hint">The GM manages supplies and journey days.</p>
+        <p class="ce-hint">The GM manages the supply die.</p>
       {{/if}}
-      {{#if supplyRolled}}<p class="ce-hint">Today's supply check is complete.</p>{{/if}}
+      {{#if supplyRolled}}<p class="ce-hint">Supply check complete.</p>{{/if}}
     </section>
+  </div>
   </div>
   <footer class="ce-footer">Foundry v14 &middot; D&D 5e &middot; Pace effects on camp checks are homebrew. The GM can apply party rests. Natural 1/20 event effects remain advisory.</footer>
 </div>
