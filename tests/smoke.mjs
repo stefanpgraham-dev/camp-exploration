@@ -105,7 +105,7 @@ const catalogueMatrix={
     ["packmaster",["ani"],["ani"],[]],
     ["entertainer",["prf","instrument"],["prf","instrument"],[]],
     ["rearguard",["dec","sur"],["dec"],["sur"]],
-    ["traveller",["sur"],["sur"],[]]
+    ["traveller",["sur"],[],[]]
   ],
   camp:[
     ["setcamp",["ath","str"],["ath","str"],[]],
@@ -495,4 +495,21 @@ game.user=p1;
 const playerView = await appRef._prepareContext();
 assert.equal(playerView.explorers.find(row=>row.isNpc).editable,false);
 game.user=gm;
+// Traveller is the fallback for untrained players and NPCs at every pace.
+npcActor.system.skills.sur.value=0;
+const traveller=getRole("exploration","traveller");
+for (const pace of ["fast","normal","slow"]) {
+  await module.api.setPace(pace);
+  for (const id of [p2.id,current.npcSlots[0].id]) {
+    assert.equal(rules.eligible(id,traveller,pace),true);
+    nextRoleChoice="traveller";
+    await appRef._pickRole(id,"exploration0");
+    assert.equal(current.assignments[id].exploration[0],"traveller");
+    await appRef._roll(id,"exploration",0);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.equal(rollCalls.at(-1).skill,"sur");
+    assert(current.history[`exploration:${id}:0`]);
+  }
+  await module.api.newRolls();
+}
 console.log('Camp & Exploration smoke tests passed');

@@ -27,7 +27,7 @@ const CATALOG = {
     {id:"packmaster", name:"Packmaster", required:"ani", checks:["ani"], note:"Animal Handling"},
     {id:"entertainer", name:"Entertainer", requiredAny:["prf","instrument"], checks:["prf","instrument"], note:"Performance OR musical instrument (one skill, not a pair)"},
     {id:"rearguard", name:"Rear Guard", required:"dec", checks:["dec","sur"], pair:["sur"], note:"Deception & Survival"},
-    {id:"traveller", name:"Traveller", required:"sur", checks:["sur"], note:"Survival"}
+    {id:"traveller", name:"Traveller", checks:["sur"], note:"Survival check. Open to everyone, including untrained travellers."}
   ],
   camp: [
     {id:"setcamp", name:"Set Camp", requiredAny:["ath","str"], checks:["ath","str"], note:"Athletics OR Strength (one check)"},

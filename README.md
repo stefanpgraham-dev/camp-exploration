@@ -26,7 +26,7 @@ The following role groups were audited against the supplied rules reference:
 
 | Phase | Two-part advantage pairs | One-skill or alternative duties |
 |---|---|---|
-| Exploration | Guide: Nature + (History / Investigation / Map); Scout: Perception + (Survival / Stealth); Navigator: Navigator's Tools + Survival; Tracker: Perception + (Nature / Survival); Cartographer: Tools + (History / Survival); Rear Guard: Deception + Survival | Quartermaster: Athletics; Packmaster: Animal Handling; Entertainer: Performance **or** Instrument; Traveller: Survival |
+| Exploration | Guide: Nature + (History / Investigation / Map); Scout: Perception + (Survival / Stealth); Navigator: Navigator's Tools + Survival; Tracker: Perception + (Nature / Survival); Cartographer: Tools + (History / Survival); Rear Guard: Deception + Survival | Quartermaster: Athletics; Packmaster: Animal Handling; Entertainer: Performance **or** Instrument; Traveller: Survival (open to everyone) |
 | Campsite | Scout Perimeter: Perception + (Survival / Stealth); Hunter: Survival + (Stealth / Nature); Forage: Herbalism + (Nature / Survival); Leader: (Persuasion / Deception) + (Performance / Intimidation) | Set Camp: Athletics **or** Strength; Keep Watch: Perception; Fortify Camp: Survival **or** Tinkering; Entertainer: Performance **or** Instrument; Cook: Cook's Utensils; Other Downtime: any skill / N/A; Full Rest: no roll |
 | Find Campsite | Scout and Guide use the same corresponding two-part requirements as Exploration | Two different volunteers are required |
 
@@ -50,7 +50,7 @@ The Leader's paired alternatives are interpreted as two groups based on the conj
 
 ### GitHub release / manifest URL
 
-Publish this source as the root of a new GitHub repository. On your GitHub repo's **Settings → Actions → General**, allow workflows to read and write contents if needed. Pushing a version change on the `main` branch automatically runs tests and publishes `module.json` and `camp-exploration.zip` as a GitHub release with the tag matching `module.json` (e.g. `v0.4.1`).
+Publish this source as the root of a new GitHub repository. On your GitHub repo's **Settings → Actions → General**, allow workflows to read and write contents if needed. Pushing a version change on the `main` branch automatically runs tests and publishes `module.json` and `camp-exploration.zip` as a GitHub release with the tag matching `module.json` (e.g. `v0.4.2`).
 
 **Then use this URL in Foundry's Install Module → Manifest URL:**
 
@@ -63,7 +63,7 @@ The generated release manifest contains the correct `manifest` and `download` li
 To build without GitHub Actions:
 
 ```bash
-python tools/package.py --repo stefanpgraham-dev/camp-exploration --version 0.4.1
+python tools/package.py --repo stefanpgraham-dev/camp-exploration --version 0.4.2
 ```
 
 Upload both files from `dist/` as assets on the same GitHub release.
@@ -71,6 +71,7 @@ Upload both files from `dist/` as assets on the same GitHub release.
 ## Usage and assumptions
 
 - Each player must have a **character assigned in Foundry User Configuration**, and a GM must be online for shared updates.
+- Traveller is available at every travel pace. Any party member can choose it and roll Survival using their normal bonuses.
 - Standard skill roles require proficiency in the **first-listed skill**; assignments without that proficiency are rejected. Roles whose first proficiency is a **tool** cannot be validated generically across D&D 5e versions and must be checked by the table.
 - For tool, map and instrument checks, enter the final roll modifier manually. For **Other Downtime**, pick one of the 18 standard D&D 5e skills for a normal sheet check or N/A for a non-rolled activity. These still produce a proper d20 chat roll and natural-1/20 prompts, but do not automatically include D&D 5e effects. This avoids assuming a tool proficiency the character may not possess.
 - Selected role buttons expand to show their proficiency badges without clipping. The party board preserves vertical and horizontal scroll and expanded skill references after any state refresh, including changes made by other players.
@@ -89,4 +90,4 @@ Upload both files from `dist/` as assets on the same GitHub release.
 
 ## Developer notes
 
-Source module id: `camp-exploration`. No external dependencies. Version `0.4.1`.
+Source module id: `camp-exploration`. No external dependencies. Version `0.4.2`.
