@@ -4,6 +4,8 @@ A small shared party board for a D&D 5e homebrew travel and camping procedure. D
 
 ## What it does
 
+- On Exploration, the GM can select **Add NPC** or drop a world NPC from the Actors directory onto Exploration roles. The GM assigns and rolls its duties. **Remove slot** removes that NPC from the board. New Rolls and Reset Assignments retain the roster.
+
 - Each player self-assigns a **primary Exploration** duty and **primary Campsite** duty. A second duty in either phase is optional, and adds disadvantage to both associated duty rolls. Use the Exploration, Find a Campsite and Campsite Roles tabs to manage travel, finding shelter, and camp duties. Watches and supplies are on Campsite Roles. The board follows the Foundry application theme.
 - Exactly two *different* players find a campsite: one **Scout** and one **Guide**, against a GM-chosen terrain DC. Two passes permit a long rest; one pass indicates a reasonable camp where the GM judges whether a long rest is possible; neither pass allows only a short rest. The **GM-only Party rest** button explicitly invokes the D&D 5e short/long rest workflow for each assigned player character after confirmation.
 - Players can opt in to **First, Second, Third, or Fourth Watch** (four two-hour slots), or take no watch. Watch checks use Perception. Multiple characters can share a watch, but one person can be assigned to only one watch.
@@ -48,7 +50,7 @@ The Leader's paired alternatives are interpreted as two groups based on the conj
 
 ### GitHub release / manifest URL
 
-Publish this source as the root of a new GitHub repository. On your GitHub repo's **Settings → Actions → General**, allow workflows to read and write contents if needed. Pushing a version change on the `main` branch automatically runs tests and publishes `module.json` and `camp-exploration.zip` as a GitHub release with the tag matching `module.json` (e.g. `v0.4.0`).
+Publish this source as the root of a new GitHub repository. On your GitHub repo's **Settings → Actions → General**, allow workflows to read and write contents if needed. Pushing a version change on the `main` branch automatically runs tests and publishes `module.json` and `camp-exploration.zip` as a GitHub release with the tag matching `module.json` (e.g. `v0.4.1`).
 
 **Then use this URL in Foundry's Install Module → Manifest URL:**
 
@@ -61,7 +63,7 @@ The generated release manifest contains the correct `manifest` and `download` li
 To build without GitHub Actions:
 
 ```bash
-python tools/package.py --repo stefanpgraham-dev/camp-exploration --version 0.4.0
+python tools/package.py --repo stefanpgraham-dev/camp-exploration --version 0.4.1
 ```
 
 Upload both files from `dist/` as assets on the same GitHub release.
@@ -87,4 +89,4 @@ Upload both files from `dist/` as assets on the same GitHub release.
 
 ## Developer notes
 
-Source module id: `camp-exploration`. No external dependencies. Version `0.4.0`.
+Source module id: `camp-exploration`. No external dependencies. Version `0.4.1`.

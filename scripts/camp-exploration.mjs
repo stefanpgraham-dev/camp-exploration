@@ -103,7 +103,7 @@ const ROLE_GUIDANCE = {
 const guidance=(stage)=>CATALOG[stage].map(r=>({...r,guidance:ROLE_GUIDANCE[stage]?.[r.id]||""}));
 const SUPPLY_SIZES = [12,10,8,6,4,0];
 const DEFAULT_STATE = {
-  rollId:"initial", dc:15, chaos:3, pace:"normal", supply:{die:8, checked:false}, assignments:{},
+  rollId:"initial", dc:15, chaos:3, pace:"normal", supply:{die:8, checked:false}, npcSlots:[], assignments:{},
   history:{}, site:{scout:null,guide:null,outcome:null}
 };
 let app;
@@ -128,7 +128,11 @@ function safeState() {
   delete state.supply.lastDay;
   return state;
 }
-function actorFor(userId) { return game.users.get(userId)?.character || null; }
+function actorFor(userId, state) {
+  if (!userId.startsWith("npc-")) return game.users.get(userId)?.character || null;
+  const slot = (state ?? safeState()).npcSlots.find(entry => entry.id === userId);
+  return slot ? game.actors.get(slot.actorId) ?? null : null;
+}
 function prof(actor, skill) {
   return !!actor && !!SKILLS[skill] && Number(actor.system?.skills?.[skill]?.value || 0) >= 1;
 }
@@ -321,19 +325,31 @@ function mutate(action, payload) {
     const state = safeState();
     const uid = String(payload.userId || "");
     const user = game.users.get(uid);
-    const actor = actorFor(uid);
-    const gmOnly = ["dc","chaos","pace","newRolls","resetAssignments","supply","resupply","reset"].includes(action);
+    const npc = state.npcSlots.find(entry => entry.id === uid);
+    const actor = actorFor(uid, state);
+    if (npc && !payload.fromGM) return;
+    const gmOnly = ["addNpc","removeNpc","dc","chaos","pace","newRolls","resetAssignments","supply","resupply","reset"].includes(action);
     // Non-GM players are shown controls for their own rows only. Requests are checked
     // for known users and valid values; no client can directly modify world settings.
     if (gmOnly && !payload.fromGM) return;
-    if (action === "assign") {
-      if (!user || user.isGM) return;
+    if (action === "addNpc") {
+      const selected = game.actors.get(payload.actorId);
+      if (selected?.type !== "npc") return notifyProblem("Choose an NPC from the Actors directory.");
+      if (state.npcSlots.some(entry => entry.actorId === selected.id)) return notifyProblem("That NPC already has an exploration slot.");
+      state.npcSlots.push({id:"npc-" + foundry.utils.randomID(), actorId:selected.id, name:selected.name});
+    } else if (action === "removeNpc") {
+      if (!npc) return;
+      state.npcSlots = state.npcSlots.filter(entry => entry.id !== uid);
+      delete state.assignments[uid];
+      for (const slot of [0, 1]) delete state.history[`exploration:${uid}:${slot}`];
+    } else if (action === "assign") {
+      if (npc ? !actor || !/^exploration[01]$/.test(payload.field) : !user || user.isGM) return;
       const field = String(payload.field || "");
       const value = String(payload.value || "");
       const a = structuredClone(assignment(state, uid));
       if (field === "finder") {
         if (value && !role("finder", value)) return;
-        if (value && !eligible(uid, role("finder",value),state.pace)) return notifyProblem(`${user.name} does not meet the required skill with the selected pace.`);
+        if (value && !eligible(uid, role("finder",value),state.pace)) return notifyProblem(`${npc ? actor.name : user.name} does not meet the required skill with the selected pace.`);
         if (value && Object.entries(state.assignments).some(([otherId, other])=> otherId !== uid && other.finder === value)) return notifyProblem(`${role("finder",value).name} is already assigned.`);
         a.finder = value;
         state.site = {scout:null,guide:null,outcome:null};
@@ -343,7 +359,7 @@ function mutate(action, payload) {
       } else if (/^(exploration|camp)[01]$/.test(field)) {
         const stage=field.replace(/[01]$/, ""), idx=Number(field.slice(-1));
         if (value && !role(stage,value)) return;
-        if (value && !eligible(uid,role(stage,value),state.pace)) return notifyProblem(`${user.name} does not meet the required skill for ${role(stage,value).name} at the selected pace.`);
+        if (value && !eligible(uid,role(stage,value),state.pace)) return notifyProblem(`${npc ? actor.name : user.name} does not meet the required skill for ${role(stage,value).name} at the selected pace.`);
         const selected=[...(a[stage] || ["",""])];
         if (value && selected[1-idx] === value) return;
         if (stage === "camp" && idx === 1 && (selected[0] === "fullrest" || value === "fullrest")) return;
@@ -354,7 +370,8 @@ function mutate(action, payload) {
       } else return;
       state.assignments[uid]=a;
     } else if (action === "recordRoll") {
-      if (!user || user.isGM || (!payload.na && !Number.isFinite(payload.total))) return;
+      if (npc ? !actor || payload.stage !== "exploration" : !user || user.isGM) return;
+      if (!payload.na && !Number.isFinite(payload.total)) return;
       const stage = String(payload.stage || ""), slot = Number(payload.slot);
       const a = assignment(state,uid);
       if (payload.rollId !== state.rollId) return;
@@ -490,8 +507,10 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
   async _prepareContext(options) {
     const context=await super._prepareContext(options);
     const state=safeState();
-    const players=game.users.filter(u=>!u.isGM).sort((a,b)=>a.name.localeCompare(b.name)).map(user=>{
-      const a=assignment(state,user.id), actor=actorFor(user.id);
+    const users = game.users.filter(u=>!u.isGM).sort((a,b)=>a.name.localeCompare(b.name));
+    const npcs = state.npcSlots.map(slot => ({id:slot.id, name:game.actors.get(slot.actorId)?.name ?? slot.name, isNpc:true}));
+    const explorers = [...users, ...npcs].map(user=>{
+      const a=assignment(state,user.id), actor=actorFor(user.id,state);
       const editable=game.user.isGM || game.user.id === user.id;
       const hist=(stage,slot)=>state.history[`${stage}:${user.id}:${slot}`];
       const choices=(stage,idx)=>roleDisplay(stage,a[stage]?.[idx] || "",actor,
@@ -499,7 +518,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
         (a[stage]||[]).filter(Boolean).length > 1);
       const rolled0=hist("exploration",0),rolled1=hist("exploration",1),rolledC0=hist("camp",0),rolledC1=hist("camp",1);
       return {
-        id:user.id,name:user.name,active:user.active,actorName:actor?.name || "No assigned character",
+        id:user.id,name:user.name,isNpc:!!user.isNpc,active:user.active,actorName:actor?.name || "No assigned character",
         editable,hasActor:!!actor,watchSkill:skillBadges(actor,{checks:["prc"]},state.pace)[0],
         canPickExploration1:editable && !!a.exploration?.[0],
         canPickCamp1:editable && !!a.camp?.[0] && a.camp[0]!=="fullrest",
@@ -526,12 +545,13 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
         note: !actor ? "Assign a character in User Configuration to enable rolls." : ""
       };
     });
+    const players=explorers.filter(row=>!row.isNpc);
     const finders=players.filter(p=>p.finderSelected).length;
-    const explorationAssigned=players.filter(p=>p.hasExploration0).length;
+    const explorationAssigned=explorers.filter(p=>p.hasExploration0).length;
     const campAssigned=players.filter(p=>p.hasCamp0).length;
     const outcome=siteOutcome(state);
     return {
-      ...context, dc:state.dc,chaos:state.chaos,players,gm:game.user.isGM,
+      ...context, dc:state.dc,chaos:state.chaos,players,explorers,explorerCount:explorers.length,gm:game.user.isGM,
       pace:state.pace,paceOptions:PACES.map(p=>({...p,selected:state.pace===p.id})),
       dcOptions:DC_LABELS.map(dc=>({...dc,selected:state.dc===dc.value})),
       supplyDie:state.supply.die,supplyExhausted:!state.supply.die,
@@ -554,6 +574,21 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       button.addEventListener("click", () => this._selectTab(button.dataset.ceTab));
     }
     const root=this.element;
+    const dropZone = root.querySelector("[data-ce-npc-drop]");
+    if (game.user.isGM && dropZone) {
+      dropZone.addEventListener("dragover", event => event.preventDefault());
+      dropZone.addEventListener("drop", async event => {
+        event.preventDefault();
+        event.stopPropagation();
+        let data;
+        try { data = JSON.parse(event.dataTransfer.getData("text/plain")); }
+        catch { return notifyProblem("Drop an NPC from the Actors directory."); }
+        if (data?.type !== "Actor" || typeof data.uuid !== "string") return notifyProblem("Drop an NPC from the Actors directory.");
+        const actor = await fromUuid(data.uuid);
+        if (!actor || game.actors.get(actor.id) !== actor) return notifyProblem("Drop a world NPC from the Actors directory.");
+        await send("addNpc", {actorId:actor.id});
+      });
+    }
     root.querySelectorAll("[data-ce-field]").forEach(el=>el.addEventListener("change",event=>{
       const target=event.currentTarget;
       const field=target.dataset.ceField;
@@ -564,7 +599,9 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     root.querySelectorAll("[data-ce-action]").forEach(el=>el.addEventListener("click",async event=>{
       const target=event.currentTarget;
       const action=target.dataset.ceAction;
-      if (action === "show-players") await showBoardToPlayers();
+      if (action === "add-npc") await this._chooseNpc();
+      else if (action === "remove-npc") await send("removeNpc", {userId:target.dataset.userId});
+      else if (action === "show-players") await showBoardToPlayers();
        else if (action === "pick-role") await this._pickRole(target.dataset.userId,target.dataset.ceField);
       else if (action === "roll") await this._roll(target.dataset.userId,target.dataset.stage,Number(target.dataset.slot||0));
       else if (action === "rest") await this._restParty();
@@ -581,6 +618,17 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       }
     }));
   }
+  async _chooseNpc() {
+    if (!game.user.isGM) return;
+    const used = new Set(safeState().npcSlots.map(slot => slot.actorId));
+    const actors = game.actors.filter(actor => actor.type === "npc" && !used.has(actor.id))
+      .sort((a,b) => a.name.localeCompare(b.name));
+    if (!actors.length) return notifyProblem("No more NPCs are available in the Actors directory.");
+    const options = actors.map(actor => `<option value="${actor.id}">${foundry.utils.escapeHTML(actor.name)}</option>`).join("");
+    const choice = await DialogV2.input({window:{title:"Add exploration NPC"},
+      content:`<label>NPC actor <select name="actorId">${options}</select></label>`, ok:{label:"Add NPC"}});
+    if (choice?.actorId) await send("addNpc", {actorId:choice.actorId});
+  }
   async _pickRole(userId,field) {
     if (!game.user.isGM && userId !== game.user.id) return;
     const state = safeState();
@@ -589,7 +637,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!stage) return;
     const actor=actorFor(userId), a=assignment(state,userId);
     const selected=field === "finder" ? a.finder : a[stage]?.[Number(match[2])] || "";
-    const name=game.users.get(userId)?.name || "Player";
+    const name=game.users.get(userId)?.name || actor?.name || "NPC";
     if (match?.[2] === "1" && (!a[stage]?.[0] || (stage === "camp" && a[stage][0] === "fullrest")))
       return notifyProblem("Choose an active primary duty before adding a second duty.");
     const emptyLabel = field === "finder" ? "Not finding campsite" : field.endsWith("1") ? "No second duty" : "Not assigned";
@@ -746,7 +794,7 @@ Hooks.once("ready",()=>{
     if (data?.kind==="refresh") {app?.render();return;}
     if (data?.kind==="request" && game.user.isGM && isPrimaryGM()) {
       // Only assignment and completed-roll reports are accepted over the player socket.
-      if (["assign","recordRoll"].includes(data.action)) mutate(data.action,data.payload||{});
+      if (["assign","recordRoll"].includes(data.action)) mutate(data.action,{...data.payload,fromGM:false});
     }
   });
   Hooks.on("updateSetting",(setting)=>{

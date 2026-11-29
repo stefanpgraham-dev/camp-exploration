@@ -19,6 +19,7 @@ class Base {
 globalThis.foundry={
   applications:{api:{ApplicationV2:Base,HandlebarsApplicationMixin:Base=>Base,DialogV2:{
     input:async ({content})=> content.includes('name="bonus"') ? {bonus:2}
+      : content.includes('name="actorId"') ? {actorId:"guideNpc"}
       : content.includes('name="role"') ? (nextRoleChoice ? {role:nextRoleChoice} : null)
       : content.includes('name="restType"') ? (nextRestChoice ? {restType:nextRestChoice} : null)
       : {choice:nextCheckChoice||"prc"},
@@ -454,4 +455,44 @@ assert.equal(ctx.players.find(p=>p.id==="p1").finderRolled,false);
 await send("recordRoll",{userId:"p1",stage:"watch",slot:0,role:"first",rollId:previousRollId,total:19});
 assert.deepEqual(current.history,{});
 assert.equal(warnings.length,2);
+const npcActor = {...makeActor("Mine guide",{prc:1,sur:1}),type:"npc",id:"guideNpc"};
+game.actors = [npcActor];
+game.actors.get = id => game.actors.find(actor => actor.id === id);
+await appRef._chooseNpc();
+const npcId = current.npcSlots[0].id;
+const npcContext = await appRef._prepareContext();
+assert(npcContext.explorers.some(row=>row.id===npcId && row.editable));
+assert(!npcContext.players.some(row=>row.id===npcId));
+await send("assign",{userId:npcId,field:"exploration0",value:"scout",fromGM:true});
+assert.equal(current.assignments[npcId],undefined);
+nextRoleChoice="scout";
+await appRef._pickRole(npcId,"exploration0");
+assert.equal(current.assignments[npcId].exploration[0],"scout");
+await appRef._roll(npcId,"exploration",0);
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(rollCalls.at(-1).name,"Mine guide");
+assert(current.history[`exploration:${npcId}:0`]);
+await module.api.newRolls();
+assert.equal(current.assignments[npcId].exploration[0],"scout");
+assert.deepEqual(current.history,{});
+const cleanupButton = {dataset:{ceAction:"remove-npc",userId:npcId},addEventListener(_,fn){this.click=fn;}};
+appRef.element = {querySelector:()=>null,querySelectorAll:key=>key==="[data-ce-action]"?[cleanupButton]:[]};
+appRef._onRender({},{});
+await cleanupButton.click({currentTarget:cleanupButton});
+assert.equal(current.npcSlots.length,0);
+assert.equal(current.assignments[npcId],undefined);
+assert.deepEqual(current.assignments.p1,duties.p1);
+const dropHandlers = {};
+const zone = {addEventListener:(name,fn)=>{dropHandlers[name]=fn;}};
+appRef.element = {querySelector:key=>key==="[data-ce-npc-drop]"?zone:null,querySelectorAll:()=>[]};
+appRef._onRender({},{});
+globalThis.fromUuid = async uuid => uuid==="Actor.guideNpc" ? npcActor : null;
+const dropEvent = {preventDefault(){},stopPropagation(){},dataTransfer:{getData:()=>JSON.stringify({type:"Actor",uuid:"Actor.guideNpc"})}};
+await dropHandlers.drop(dropEvent);
+await dropHandlers.drop(dropEvent);
+assert.equal(current.npcSlots.length,1);
+game.user=p1;
+const playerView = await appRef._prepareContext();
+assert.equal(playerView.explorers.find(row=>row.isNpc).editable,false);
+game.user=gm;
 console.log('Camp & Exploration smoke tests passed');
