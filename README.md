@@ -4,18 +4,18 @@ A small shared party board for a D&D 5e homebrew travel and camping procedure. D
 
 ## What it does
 
-- Each player self-assigns a **primary Exploration** duty and **primary Campsite** duty. A second duty in either phase is optional, and adds disadvantage to both associated duty rolls. Role assignments persist between journey days.
+- Each player self-assigns a **primary Exploration** duty and **primary Campsite** duty. A second duty in either phase is optional, and adds disadvantage to both associated duty rolls. Use the Exploration, Find a Campsite and Campsite Roles tabs to manage travel, finding shelter, and camp duties. Watches and supplies are on Campsite Roles. The board follows the Foundry application theme.
 - Exactly two *different* players find a campsite: one **Scout** and one **Guide**, against a GM-chosen terrain DC. Two passes permit a long rest; one pass indicates a reasonable camp where the GM judges whether a long rest is possible; neither pass allows only a short rest. The **GM-only Party rest** button explicitly invokes the D&D 5e short/long rest workflow for each assigned player character after confirmation.
 - Players can opt in to **First, Second, Third, or Fourth Watch** (four two-hour slots), or take no watch. Watch checks use Perception. Multiple characters can share a watch, but one person can be assigned to only one watch.
 - **Role pickers display each character's proficiency** using green ✓, blue ★ for Expertise, red × for untrained, amber OFFSET for a pace-penalised skill, and grey ? for unverified tool proficiency. A skill's colour shows its eligibility for the pairing; it **does not promise advantage on its own**. Each selected role also displays its default check's final mode (Normal / Advantage / Disadvantage) and the qualifying skill-group count (0/2, 1/2 or 2/2).
-- GM-controlled **Travel Pace**: Fast +25%, Normal, Slow −25%, without fixed mileage. At Fast pace, ordinary proficiency in Perception, Survival or Stealth does not count toward the **two-skill advantage pair**; at Normal pace the offset applies only to Stealth. Expertise still counts after one pace offset. Slow pace independently gives all Perception/Survival checks advantage, even for the untrained, and may temporarily permit those required skills for role assignment. Pace does **not remove proficiency bonuses** or impose disadvantage by itself under this homebrew. A separate second-duty penalty can still impose disadvantage; it cancels advantage if present. Matching pace effects extend throughout the exploration, campsite and watch checks. Next Day resets to Normal; Reset Day preserves the chosen pace.
+- GM-controlled **Travel Pace**: Fast +25%, Normal, Slow −25%, without fixed mileage. At Fast pace, ordinary proficiency in Perception, Survival or Stealth does not count toward the **two-skill advantage pair**; at Normal pace the offset applies only to Stealth. Expertise still counts after one pace offset. Slow pace independently gives all Perception/Survival checks advantage, even for the untrained, and may temporarily permit those required skills for role assignment. Pace does **not remove proficiency bonuses** or impose disadvantage by itself under this homebrew. A separate second-duty penalty can still impose disadvantage; it cancels advantage if present. Matching pace effects extend throughout the exploration, campsite and watch checks. The selected pace persists across new rolls and assignment resets.
 - Each expanded role reference shows a short **guidance description** of what its duty represents, without new rolls or automatic consequences. **Other Downtime** now offers all 18 standard skills and **N/A** on clicking Roll; choosing a skill uses the native character check, and N/A records completion without rolling.
-- Journey duties are rolled once per duty per day. D&D 5e's native skill-check API handles regular skills, allowing normal character bonuses and integrations. Natural 1/20 on the kept die posts a narrative prompt, with **no automated mechanical effect**.
+- Journey duties are rolled once per duty until the GM reopens rolls. D&D 5e's native skill-check API handles regular skills, allowing normal character bonuses and integrations. Natural 1/20 on the kept die posts a narrative prompt, with **no automated mechanical effect**.
 - **Paired proficiency advantage:** Roles with two-part requirements need **the required first skill (or first-group alternative) AND one complementary second skill**, both qualifying for today's pace. Only then does a check from one of those qualified skill groups gain advantage. Selecting an untrained alternative does not inherit another skill's proficiency. A single-skill role or a role with **OR** alternatives does not gain automatic advantage merely from proficiency. For tool-based pairs (Navigator, Cartographer, Forage or a Map alternative), players explicitly confirm the relevant tool proficiency in the check dialog to enable the bonus. This avoids assuming tool proficiency from unknown Foundry field layouts.
 - A daily **supply die** roll reduces the current die on 1 or 2: d12 → d10 → d8 → d6 → d4 → depleted. GM resupply sets the die to d8 (party), d10 (pack animals), or d12 (wagons).
 - The image's **Chaos Factor** starts at 3 and can be adjusted by the GM; it does not itself trigger events.
-- GM-only **Party rest** applies a short/long rest to each unique player-assigned D&D 5e character. Short rests open each actor’s native rest/Hit Dice dialog; long rests run the system workflow automatically. A rest does **not** advance/reset the journey day.
-- GM-only **Reset day** clears the current day’s exploration, camp, finder and watch assignments, rolls and campsite result, and **unlocks Check Supply** for a new roll, preserving the selected pace for that day. The day number, current depleted supply die, chaos factor and character resources remain unchanged. **Next day** advances the number, clears results but retains role assignments.
+- GM-only **Party rest** applies a short/long rest to each unique player-assigned D&D 5e character. Short rests open each actor’s native rest/Hit Dice dialog; long rests run the system workflow automatically.
+- **New Rolls** clears recorded checks and the campsite outcome, including the lock on Check Supply. **Reset Assignments** also clears duties, finder roles and watches. Both controls are GM-only and preserve the current supply die, terrain DC, chaos and pace.
 
 
 ### Role catalogue / AND–OR rules
@@ -48,7 +48,7 @@ The Leader's paired alternatives are interpreted as two groups based on the conj
 
 ### GitHub release / manifest URL
 
-Publish this source as the root of a new GitHub repository. On your GitHub repo's **Settings → Actions → General**, allow workflows to read and write contents if needed. Pushing a version change on the `main` branch automatically runs tests and publishes `module.json` and `camp-exploration.zip` as a GitHub release with the tag matching `module.json` (e.g. `v0.3.5`).
+Publish this source as the root of a new GitHub repository. On your GitHub repo's **Settings → Actions → General**, allow workflows to read and write contents if needed. Pushing a version change on the `main` branch automatically runs tests and publishes `module.json` and `camp-exploration.zip` as a GitHub release with the tag matching `module.json` (e.g. `v0.4.0`).
 
 **Then use this URL in Foundry's Install Module → Manifest URL:**
 
@@ -61,7 +61,7 @@ The generated release manifest contains the correct `manifest` and `download` li
 To build without GitHub Actions:
 
 ```bash
-python tools/package.py --repo stefanpgraham-dev/camp-exploration --version 0.3.5
+python tools/package.py --repo stefanpgraham-dev/camp-exploration --version 0.4.0
 ```
 
 Upload both files from `dist/` as assets on the same GitHub release.
@@ -74,7 +74,7 @@ Upload both files from `dist/` as assets on the same GitHub release.
 - Selected role buttons expand to show their proficiency badges without clipping. The party board preserves vertical and horizontal scroll and expanded skill references after any state refresh, including changes made by other players.
 - `Full Rest` is a campsite duty choice with no roll. It is a **role label**, not an automated Foundry long rest.
 - GM chooses DC 0/5/10/15/20/25/30. Rolls compare against **total >= DC**, independent of any natural 1/20.
-- Existing role selections persist after **Next day**. **Reset day** clears current-day selections and results and unlocks **Check Supply**, while preserving the current supply die size and day number. **Start new expedition** clears selections and rolls and resets the day to 1, but deliberately does not resupply. Choose the appropriate resupply size separately.
+- **Start new expedition** clears selections and checks and returns pace to Normal. Use Resupply to replenish the die.
 - The module enforces one campsite Scout and one campsite Guide; watch positions can have more than one volunteer. Four two-hour watch periods cover eight hours; a player is assigned to one period at most.
 - A natural 1 or 20 provides a **GM adjudication prompt only**, without an effect table or automatic fatigue/encounter changes.
 
@@ -87,4 +87,4 @@ Upload both files from `dist/` as assets on the same GitHub release.
 
 ## Developer notes
 
-Source module id: `camp-exploration`. No external dependencies. Version `0.3.5`.
+Source module id: `camp-exploration`. No external dependencies. Version `0.4.0`.

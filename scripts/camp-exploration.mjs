@@ -103,7 +103,7 @@ const ROLE_GUIDANCE = {
 const guidance=(stage)=>CATALOG[stage].map(r=>({...r,guidance:ROLE_GUIDANCE[stage]?.[r.id]||""}));
 const SUPPLY_SIZES = [12,10,8,6,4,0];
 const DEFAULT_STATE = {
-  day:1, dc:15, chaos:3, pace:"normal", supply:{die:8, lastDay:0}, assignments:{},
+  rollId:"initial", dc:15, chaos:3, pace:"normal", supply:{die:8, checked:false}, assignments:{},
   history:{}, site:{scout:null,guide:null,outcome:null}
 };
 let app;
@@ -111,7 +111,22 @@ let writeQueue = Promise.resolve();
 
 function safeState() {
   const raw = game.settings.get(ID, "state") || {};
-  return foundry.utils.mergeObject(foundry.utils.deepClone(DEFAULT_STATE), raw, {inplace:false});
+  const state = foundry.utils.mergeObject(foundry.utils.deepClone(DEFAULT_STATE), raw, {inplace:false});
+  if (raw.day !== undefined && !raw.rollId) {
+    const prefix = raw.day + ":";
+    state.history = Object.fromEntries(Object.entries(state.history)
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([key, result]) => [key.slice(prefix.length), result]));
+    state.supply.checked = raw.supply?.lastDay === raw.day;
+    for (const duty of ["scout", "guide"]) {
+      const result = state.site[duty];
+      if (result?.day !== raw.day) state.site[duty] = null;
+      else delete result.day;
+    }
+  }
+  delete state.day;
+  delete state.supply.lastDay;
+  return state;
 }
 function actorFor(userId) { return game.users.get(userId)?.character || null; }
 function prof(actor, skill) {
@@ -277,7 +292,7 @@ function selectSimple(options, selected) {
 }
 function siteOutcome(state) {
   const a = state.site.scout, b = state.site.guide;
-  if (!a || !b || a.day !== state.day || b.day !== state.day) return null;
+  if (!a || !b) return null;
   const success = Number(a.total >= state.dc) + Number(b.total >= state.dc);
   return {
     successes:success,
@@ -307,7 +322,7 @@ function mutate(action, payload) {
     const uid = String(payload.userId || "");
     const user = game.users.get(uid);
     const actor = actorFor(uid);
-    const gmOnly = ["dc","chaos","pace","advance","resetDay","supply","resupply","reset"].includes(action);
+    const gmOnly = ["dc","chaos","pace","newRolls","resetAssignments","supply","resupply","reset"].includes(action);
     // Non-GM players are shown controls for their own rows only. Requests are checked
     // for known users and valid values; no client can directly modify world settings.
     if (gmOnly && !payload.fromGM) return;
@@ -318,7 +333,7 @@ function mutate(action, payload) {
       const a = structuredClone(assignment(state, uid));
       if (field === "finder") {
         if (value && !role("finder", value)) return;
-        if (value && !eligible(uid, role("finder",value),state.pace)) return notifyProblem(`${user.name} does not meet the required skill with today's pace.`);
+        if (value && !eligible(uid, role("finder",value),state.pace)) return notifyProblem(`${user.name} does not meet the required skill with the selected pace.`);
         if (value && Object.entries(state.assignments).some(([otherId, other])=> otherId !== uid && other.finder === value)) return notifyProblem(`${role("finder",value).name} is already assigned.`);
         a.finder = value;
         state.site = {scout:null,guide:null,outcome:null};
@@ -328,25 +343,25 @@ function mutate(action, payload) {
       } else if (/^(exploration|camp)[01]$/.test(field)) {
         const stage=field.replace(/[01]$/, ""), idx=Number(field.slice(-1));
         if (value && !role(stage,value)) return;
-        if (value && !eligible(uid,role(stage,value),state.pace)) return notifyProblem(`${user.name} does not meet the required skill for ${role(stage,value).name} at today's pace.`);
+        if (value && !eligible(uid,role(stage,value),state.pace)) return notifyProblem(`${user.name} does not meet the required skill for ${role(stage,value).name} at the selected pace.`);
         const selected=[...(a[stage] || ["",""])];
         if (value && selected[1-idx] === value) return;
         if (stage === "camp" && idx === 1 && (selected[0] === "fullrest" || value === "fullrest")) return;
         selected[idx]=value;
         if (!selected[0] || (stage === "camp" && selected[0] === "fullrest")) selected[1]="";
         a[stage]=selected;
-        for (let slot=0;slot<2;slot++) delete state.history[`${state.day}:${stage}:${uid}:${slot}`];
+        for (let slot=0;slot<2;slot++) delete state.history[`${stage}:${uid}:${slot}`];
       } else return;
       state.assignments[uid]=a;
     } else if (action === "recordRoll") {
       if (!user || user.isGM || (!payload.na && !Number.isFinite(payload.total))) return;
       const stage = String(payload.stage || ""), slot = Number(payload.slot);
       const a = assignment(state,uid);
-      if (Number(payload.day) !== state.day) return;
+      if (payload.rollId !== state.rollId) return;
       if (stage === "finder") {
         if (!role("finder",a.finder) || payload.role !== a.finder) return;
-        if (state.site[a.finder]?.day === state.day) return;
-        state.site[a.finder]={uid,day:state.day,total:Number(payload.total),natural:payload.natural ?? null};
+        if (state.site[a.finder]) return;
+        state.site[a.finder]={uid,total:Number(payload.total),natural:payload.natural ?? null};
         const outcome=siteOutcome(state);
         if (outcome) {
           state.site.outcome=outcome.title;
@@ -354,7 +369,7 @@ function mutate(action, payload) {
         }
       } else if ((stage === "exploration" || stage === "camp") && [0,1].includes(slot)) {
         if (a[stage]?.[slot] !== payload.role || !payload.role) return;
-        const key=`${state.day}:${stage}:${uid}:${slot}`;
+        const key=`${stage}:${uid}:${slot}`;
         if (state.history[key]) return;
         // N/A is legal only for Other Downtime, and consumes the daily check.
         if (payload.na && !(stage === "camp" && payload.role === "downtime")) return;
@@ -363,7 +378,7 @@ function mutate(action, payload) {
           : {total:Number(payload.total),natural:payload.natural ?? null};
       } else if (stage === "watch") {
         if (!a.watch || payload.role !== a.watch) return;
-        const key=`${state.day}:watch:${uid}:0`;
+        const key=`watch:${uid}:0`;
         if (state.history[key]) return;
         state.history[key]={total:Number(payload.total),natural:payload.natural ?? null};
       } else return;
@@ -380,31 +395,26 @@ function mutate(action, payload) {
       if (!PACES.some(p => p.id === pace)) return;
       // A changed pace affects subsequent checks, never rerolls already completed.
       state.pace=pace;
-    } else if (action === "advance") {
-      state.day+=1; state.pace="normal";
-      state.site={scout:null,guide:null,outcome:null}; state.history={};
-    } else if (action === "resetDay") {
-      // Re-run the CURRENT day: clear its rolls and assignments, including the
-      // once-per-day supply-check lock. Depletion is not undone and no supplies
-      // are granted back; the journey day, DC and chaos are also unchanged.
-      state.assignments={}; state.history={}; state.site={scout:null,guide:null,outcome:null};
-      state.supply.lastDay=0;
+    } else if (["newRolls", "resetAssignments", "reset"].includes(action)) {
+      state.rollId = foundry.utils.randomID();
+      state.history = {};
+      state.site = {scout:null, guide:null, outcome:null};
+      state.supply.checked = false;
+      if (action !== "newRolls") state.assignments = {};
+      if (action === "reset") state.pace = "normal";
     } else if (action === "resupply") {
       const die=Number(payload.value);
       if (![8,10,12].includes(die)) return;
       state.supply.die=die;
-      // Resupply does not grant a second supply check on the same day.
+      // Resupply does not grant a second supply check before New Rolls.
     } else if (action === "supply") {
-      if (state.supply.lastDay === state.day || state.supply.die === 0) return;
+      if (state.supply.checked || state.supply.die === 0) return;
       const die=state.supply.die;
       const roll=await new Roll(`1d${die}`).evaluate();
-      await roll.toMessage({flavor:`Journey day ${state.day}: Supply die (d${die})`, speaker:{alias:"Party supplies"}});
-      state.supply.lastDay=state.day;
+      await roll.toMessage({flavor:`Supply die (d${die})`, speaker:{alias:"Party supplies"}});
+      state.supply.checked=true;
       if (roll.total <= 2) state.supply.die=SUPPLY_SIZES[SUPPLY_SIZES.indexOf(die)+1] ?? 0;
       await ChatMessage.create({content:roll.total <= 2 ? `<strong>Supplies shrink:</strong> d${die} → ${state.supply.die ? `d${state.supply.die}` : "depleted"}.` : `<strong>Supplies hold:</strong> still d${die}.`});
-    } else if (action === "reset") {
-      state.day=1; state.pace="normal"; state.assignments={}; state.history={};
-      state.site={scout:null,guide:null,outcome:null}; state.supply.lastDay=0;
     } else return;
     await save(state);
   }).catch(error => console.error(`${ID} | State update failed`, error));
@@ -421,6 +431,18 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
   // ApplicationV2 replaces the board HTML on every state update, so restore
   // each client's own scroll position and expanded reference sections. This
   // runs for role changes, dice rolls, supply checks, and remote refreshes.
+  _activeTab = "exploration";
+
+  _selectTab(name) {
+    this._activeTab = name;
+    for (const button of this.element.querySelectorAll("[data-ce-tab]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.ceTab === name));
+    }
+    for (const panel of this.element.querySelectorAll("[data-ce-panel]")) {
+      panel.hidden = panel.dataset.cePanel !== name;
+    }
+  }
+
   _captureBoardView() {
     const root=this.element;
     if (!root) return null;
@@ -471,7 +493,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     const players=game.users.filter(u=>!u.isGM).sort((a,b)=>a.name.localeCompare(b.name)).map(user=>{
       const a=assignment(state,user.id), actor=actorFor(user.id);
       const editable=game.user.isGM || game.user.id === user.id;
-      const hist=(stage,slot)=>state.history[`${state.day}:${stage}:${user.id}:${slot}`];
+      const hist=(stage,slot)=>state.history[`${stage}:${user.id}:${slot}`];
       const choices=(stage,idx)=>roleDisplay(stage,a[stage]?.[idx] || "",actor,
         idx ? "— No second duty —" : "— Choose a role —",state.pace,
         (a[stage]||[]).filter(Boolean).length > 1);
@@ -496,9 +518,9 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
         finder:roleDisplay("finder",a.finder || "",actor,"— Not finding —",state.pace),
         watch:selectSimple(WATCHES,a.watch||""),
         finderSelected:!!a.finder,
-        finderRolled:!!(a.finder && state.site[a.finder]?.day===state.day),
-        finderTotal:a.finder && state.site[a.finder]?.day === state.day ? state.site[a.finder]?.total : null,
-        canRollFinder:editable&&!!actor&&!!a.finder&&!(state.site[a.finder]?.day===state.day),
+        finderRolled:!!(a.finder && state.site[a.finder]),
+        finderTotal:a.finder && state.site[a.finder] ? state.site[a.finder]?.total : null,
+        canRollFinder:editable&&!!actor&&!!a.finder&&!(state.site[a.finder]),
         canRollWatch:editable&&!!actor&&!!a.watch&&!hist("watch",0),
         watchRolled:!!hist("watch",0),watchResult:hist("watch",0)?.total,
         note: !actor ? "Assign a character in User Configuration to enable rolls." : ""
@@ -509,13 +531,13 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     const campAssigned=players.filter(p=>p.hasCamp0).length;
     const outcome=siteOutcome(state);
     return {
-      ...context, day:state.day,dc:state.dc,chaos:state.chaos,players,gm:game.user.isGM,
+      ...context, dc:state.dc,chaos:state.chaos,players,gm:game.user.isGM,
       pace:state.pace,paceOptions:PACES.map(p=>({...p,selected:state.pace===p.id})),
       dcOptions:DC_LABELS.map(dc=>({...dc,selected:state.dc===dc.value})),
       supplyDie:state.supply.die,supplyExhausted:!state.supply.die,
-      supplyRolled:state.supply.lastDay===state.day,
+      supplyRolled:state.supply.checked,
       supplyOptions:[12,10,8].map(d=>({value:d,label:`d${d}`,selected:state.supply.die===d})),
-      canRollSupply:game.user.isGM&&state.supply.lastDay!==state.day&&!!state.supply.die,
+      canRollSupply:game.user.isGM&&!state.supply.checked&&!!state.supply.die,
       finderCount:finders,findersReady:finders===2,siteOutcome:outcome,
       playerCount:players.length, explorationAssigned, campAssigned,
       explorationRoles:guidance("exploration"),campRoles:guidance("camp"),finderRoles:guidance("finder"),
@@ -526,7 +548,11 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
   }
   _onRender(context, options) {
     super._onRender(context,options);
+    this._selectTab(this._activeTab);
     this._restoreBoardView();
+    for (const button of this.element.querySelectorAll("[data-ce-tab]")) {
+      button.addEventListener("click", () => this._selectTab(button.dataset.ceTab));
+    }
     const root=this.element;
     root.querySelectorAll("[data-ce-field]").forEach(el=>el.addEventListener("change",event=>{
       const target=event.currentTarget;
@@ -542,13 +568,13 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
        else if (action === "pick-role") await this._pickRole(target.dataset.userId,target.dataset.ceField);
       else if (action === "roll") await this._roll(target.dataset.userId,target.dataset.stage,Number(target.dataset.slot||0));
       else if (action === "rest") await this._restParty();
-      else if (["supply","advance","resetDay","reset"].includes(action)) {
+      else if (["supply","newRolls","resetAssignments","reset"].includes(action)) {
         if (!game.user.isGM) return;
-        if (["resetDay","advance","reset"].includes(action)) {
-          const question = action === "resetDay"
-            ? "Reset the current day? Clear all role and watch assignments, campsite-finding checks and recorded rolls, and unlock today's supply check? The day number, current supply die size, chaos factor and character resources remain unchanged."
-            : action === "reset" ? "Start a new expedition from day 1? This clears all assignments and recorded rolls."
-            : "Move to the next journey day? Existing role assignments remain.";
+        if (["resetAssignments","newRolls","reset"].includes(action)) {
+          const question = action === "resetAssignments"
+            ? "Clear all duties, finder roles, watches and recorded checks? This also reopens the supply check."
+            : action === "reset" ? "Start a new expedition? This clears all assignments and recorded rolls."
+            : "Clear all recorded checks and allow new rolls using the current assignments?";
           if (!await DialogV2.confirm({window:{title:"Confirm journey change"},content:`<p>${question}</p>`})) return;
         }
         await send(action);
@@ -598,14 +624,14 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
           <span class="ce-skill ce-skill--expertise">★ COUNTS · Expertise</span>
           <span class="ce-skill ce-skill--favoured">▲ PACE ADV · Slow</span>
         </div>
-        <p class="ce-role-help">* Required skill. Paired-role advantage needs the mandatory skill AND one complementary qualifying skill. The displayed default check preview is updated for today's pace. Proficiency bonuses remain unchanged; a second duty is a separate penalty.</p>
+        <p class="ce-role-help">* Required skill. Paired-role advantage needs the mandatory skill AND one complementary qualifying skill. The displayed default check preview is updated for the selected pace. Proficiency bonuses remain unchanged; a second duty is a separate penalty.</p>
         <div class="ce-role-choices">${rows}</div>
       </div>`,
       ok:{label:"Assign role"}});
     if (!result || typeof result.role !== "string") return;
     if (result.role === selected) return;
     const chosen=role(stage,result.role);
-    if (chosen && !eligible(userId,chosen,state.pace)) return notifyProblem("Required skill is not suitable at today's pace.");
+    if (chosen && !eligible(userId,chosen,state.pace)) return notifyProblem("Required skill is not suitable at the selected pace.");
     if (chosen && stage === "finder" && Object.entries(safeState().assignments).some(([id,x])=>id!==userId && x.finder===result.role))
       return notifyProblem("This campsite-finding role is already assigned.");
     await send("assign",{userId,field,value:result.role});
@@ -617,13 +643,13 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       .map(user=>[user.character.uuid || user.character.id,user.character])).values()];
     if (!actors.length) return notifyProblem("No player characters are assigned to non-GM users.");
     const choice=await DialogV2.input({window:{title:"Party rest — GM only"},
-      content:`<div class="form-group"><label>Rest type</label><select name="restType"><option value="short">Short rest</option><option value="long">Long rest</option></select></div><p>Apply the selected D&D 5e rest to ${actors.length} assigned player character(s). Short rests may open each character's Hit Dice dialog. The journey day and assignments are not changed.</p>`,
+      content:`<div class="form-group"><label>Rest type</label><select name="restType"><option value="short">Short rest</option><option value="long">Long rest</option></select></div><p>Apply the selected D&D 5e rest to ${actors.length} assigned player character(s). Short rests may open each character's Hit Dice dialog.</p>`,
       ok:{label:"Continue"}});
     const kind=choice?.restType;
     if (!["short","long"].includes(kind)) return;
     const names=actors.map(actor=>foundry.utils.escapeHTML(actor.name)).join(", ");
     const confirmed=await DialogV2.confirm({window:{title:`Confirm ${kind} rest`},
-      content:`<p>Apply a <strong>${kind} rest</strong> to ${actors.length} character(s): ${names}?</p><p>This updates character resources and cannot be undone by Reset Day.</p>`});
+      content:`<p>Apply a <strong>${kind} rest</strong> to ${actors.length} character(s): ${names}?</p><p>This updates character resources and cannot be undone by Reset Assignments.</p>`});
     if (!confirmed) return;
     let completed=0,skipped=0;
     const failed=[];
@@ -637,7 +663,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
         else completed++;
       } catch (error) { failed.push(actor.name); console.error(`${ID} | Rest failed for ${actor.name}`,error); }
     }
-    await ChatMessage.create({content:`<strong>Party ${kind} rest:</strong> ${completed} character(s) completed, ${skipped} cancelled${failed.length ? `; failed: ${foundry.utils.escapeHTML(failed.join(", "))}` : ""}. Journey day unchanged.`});
+    await ChatMessage.create({content:`<strong>Party ${kind} rest:</strong> ${completed} character(s) completed, ${skipped} cancelled${failed.length ? `; failed: ${foundry.utils.escapeHTML(failed.join(", "))}` : ""}.`});
     if (failed.length) notifyProblem(`Rest failed for ${failed.join(", ")}; see console.`);
   }
   async _roll(userId,stage,slot) {
@@ -649,11 +675,11 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     if(!key) return;
     const roleDef=stage === "watch" ? {id:"watch",name:"Campsite Watch",checks:["prc"],required:"prc"} : role(stage,key);
     if (!roleDef || roleDef.id === "fullrest") return;
-    const day=state.day;
+    const rollId=state.rollId;
     if(stage === "finder" && Object.entries(state.assignments).filter(([,as])=>!!as.finder).length!==2)
       return notifyProblem("Exactly two players must find the campsite: one Scout and one Guide.");
-    if(stage === "finder" && state.site[key]?.day===day) return;
-    if(stage !== "finder" && state.history[`${day}:${stage}:${userId}:${slot}`]) return;
+    if(stage === "finder" && state.site[key]) return;
+    if(stage !== "finder" && state.history[`${stage}:${userId}:${slot}`]) return;
     const overloaded=(stage==="exploration" || stage==="camp") && (a[stage]||[]).filter(Boolean).length > 1;
     const checks=stage === "camp" && roleDef.id === "downtime"
       ? ["na",...Object.keys(SKILLS)] : roleDef.checks;
@@ -677,8 +703,8 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     // N/A downtime deliberately avoids skill/modifier dialogs and dice rolls.
     if (stage === "camp" && roleDef.id === "downtime" && check === "na") {
-      await ChatMessage.create({content:`<strong>${foundry.utils.escapeHTML(actor.name)} — Other Downtime:</strong> No check required (N/A). Day ${day}.`,speaker:ChatMessage.getSpeaker({actor})});
-      await send("recordRoll",{userId,stage,slot,role:key,day,na:true});
+      await ChatMessage.create({content:`<strong>${foundry.utils.escapeHTML(actor.name)} — Other Downtime:</strong> No check required (N/A).`,speaker:ChatMessage.getSpeaker({actor})});
+      await send("recordRoll",{userId,stage,slot,role:key,rollId,na:true});
       return;
     }
     const mode=modeFor(actor,roleDef,check,overloaded,state.pace,manualToolProficient);
@@ -697,7 +723,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
         if(!Number.isFinite(bonus) || Math.abs(bonus)>100) return notifyProblem("Invalid modifier.");
         const formula=mode.advantage?"2d20kh1+@bonus":mode.disadvantage?"2d20kl1+@bonus":"1d20+@bonus";
         result=await new Roll(formula,{bonus}).evaluate();
-        await result.toMessage({flavor:`Day ${day} · ${actor.name} · ${roleDef.name} (${OTHER[check] || check})`,speaker:ChatMessage.getSpeaker({actor})});
+        await result.toMessage({flavor:`${actor.name} · ${roleDef.name} (${OTHER[check] || check})`,speaker:ChatMessage.getSpeaker({actor})});
       }
     } catch(error) {console.error(`${ID} | Roll failed`,error);return ui.notifications.error(`Unable to roll ${roleDef.name}; see console.`);}
     if(!result || !Number.isFinite(result.total)) return notifyProblem("The roll was cancelled or returned no total.");
@@ -705,7 +731,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     if(natural===1 || natural===20) {
       await ChatMessage.create({content:`<strong>${foundry.utils.escapeHTML(roleDef.name)}:</strong> natural ${natural}. ${natural===1 ? "A complication may occur" : "An opportunity may arise"} — GM adjudicates; no effect applied automatically.`,speaker:ChatMessage.getSpeaker({actor})});
     }
-    send("recordRoll",{userId,stage,slot,role:key,day,total:result.total,natural});
+    send("recordRoll",{userId,stage,slot,role:key,rollId,total:result.total,natural});
   }
 }
 
@@ -730,9 +756,12 @@ Hooks.once("ready",()=>{
   game.modules.get(ID).api={
     open:openBoard,
     openForPlayers:showBoardToPlayers,
-    resetDay:()=>game.user.isGM ? mutate("resetDay",{fromGM:true}) : notifyProblem("GM only."),
+    resetAssignments:()=>game.user.isGM ? mutate("resetAssignments",{fromGM:true}) : notifyProblem("GM only."),
+    newRolls:()=>game.user.isGM ? mutate("newRolls",{fromGM:true}) : notifyProblem("GM only."),
+    // Compatibility for existing world macros.
+    resetDay:()=>game.user.isGM ? mutate("resetAssignments",{fromGM:true}) : notifyProblem("GM only."),
     setPace:(pace)=>game.user.isGM ? mutate("pace",{fromGM:true,value:pace}) : notifyProblem("GM only."),
-    nextDay:()=>game.user.isGM ? mutate("advance",{fromGM:true}) : notifyProblem("GM only.")
+    nextDay:()=>game.user.isGM ? mutate("newRolls",{fromGM:true}) : notifyProblem("GM only.")
   };
   // Persistent button beside the chat entry for both GMs and players.
   Hooks.on("renderChatLog",(_app,html)=>addLauncher(html));

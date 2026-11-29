@@ -208,7 +208,7 @@ assert(template.includes('data-ce-action="pick-role"'));
 assert(template.includes('data-ce-action="rest"'));
 assert(template.includes('data-ce-action="show-players"'));
 assert(template.includes("{{#if gm}}"));
-assert(template.includes('data-ce-action="resetDay"'));
+assert(template.includes('data-ce-action="resetAssignments"'));
 assert(template.includes('name="ce-pace"'));
 assert(template.includes('role reference &amp; guidance'));
 assert(template.includes("ce-pick--favoured"));
@@ -247,15 +247,15 @@ nextRoleChoice=null;
 // Cannot take a role with an untrained first-listed skill.
 await send('assign',{userId:'p1',field:'exploration0',value:'guide'});
 assert.equal(current.assignments.p1.exploration[0],'scout');
-assert.equal(current.day,1);
+assert.equal(current.day,undefined);
 // A copy of the same site duty must be rejected.
 await send('assign',{userId:'p2',field:'finder',value:'scout'});
 assert.equal(current.assignments.p2.finder,'guide');
 // Access the app's _roll method via its instance in base mock.
 
-await send('recordRoll',{userId:'p1',stage:'finder',slot:0,role:'scout',day:1,total:17,natural:16});
+await send('recordRoll',{userId:'p1',stage:'finder',slot:0,role:'scout',rollId:current.rollId,total:17,natural:16});
 assert.equal(current.site.outcome,null);
-await send('recordRoll',{userId:'p2',stage:'finder',slot:0,role:'guide',day:1,total:19,natural:16});
+await send('recordRoll',{userId:'p2',stage:'finder',slot:0,role:'guide',rollId:current.rollId,total:19,natural:16});
 assert.match(current.site.outcome,/Good campsite/);
 assert(chat.some(v=>String(v.content||'').includes('Good campsite')));
 // Pace is a GM-controlled shared day setting. Player socket requests are not accepted.
@@ -277,7 +277,7 @@ await appRef._roll("p1","watch",0);
 await new Promise(resolve=>setTimeout(resolve,0));
 assert.equal(rollCalls.at(-1).options.advantage,false); // Watch is single-skill
 assert.equal(rollCalls.at(-1).options.disadvantage,false);
-delete current.history["1:watch:p1:0"];
+delete current.history["watch:p1:0"];
 p1.character.system.skills.prc.value=1;
 // Fast does not disqualify an ordinarily proficient role.
 await send('assign',{userId:'p1',field:'exploration0',value:'tracker'});
@@ -296,11 +296,11 @@ await new Promise(resolve=>setTimeout(resolve,0));
 assert.equal(rollCalls.at(-1).options.advantage,false);
 assert.equal(rollCalls.at(-1).options.disadvantage,false);
 await new Promise(resolve=>setTimeout(resolve,0));
-assert.equal(current.history["1:exploration:p1:0"].total,17);
+assert.equal(current.history["exploration:p1:0"].total,17);
 // A role roll can't overwrite a previous roll.
-await send('recordRoll',{userId:'p1',stage:'exploration',slot:0,role:'scout',day:1,total:20,natural:20});
-await send('recordRoll',{userId:'p1',stage:'exploration',slot:0,role:'scout',day:1,total:1,natural:1});
-assert.equal(current.history['1:exploration:p1:0'].total,17);
+await send('recordRoll',{userId:'p1',stage:'exploration',slot:0,role:'scout',rollId:current.rollId,total:20,natural:20});
+await send('recordRoll',{userId:'p1',stage:'exploration',slot:0,role:'scout',rollId:current.rollId,total:1,natural:1});
+assert.equal(current.history['exploration:p1:0'].total,17);
 // Two simultaneous duties impose their own disadvantage, even after pace cancels ADV.
 await send('assign',{userId:'p1',field:'exploration1',value:'traveller'});
 await appRef._roll("p1","exploration",1);
@@ -326,7 +326,7 @@ await appRef._pickRole('p2','exploration0');
 await new Promise(resolve=>setTimeout(resolve,0));
 assert.equal(current.assignments.p2.exploration[0],'guide');
 nextRoleChoice=null;
-delete current.history['1:watch:p1:0']; // isolated test for another check
+delete current.history['watch:p1:0']; // isolated test for another check
 await appRef._roll("p1","watch",0);
 await new Promise(resolve=>setTimeout(resolve,0));
 assert.equal(rollCalls.at(-1).options.advantage,true);
@@ -353,13 +353,13 @@ assert.equal(rollCalls.at(-1).skill,'ste');
 assert.equal(rollCalls.at(-1).options.advantage,false);
 assert.equal(rollCalls.at(-1).options.disadvantage,false);
 // N/A does not roll dice, use manual modifier, or create an unmarked roll.
-delete current.history['1:camp:p2:0'];
+delete current.history['camp:p2:0'];
 nextCheckChoice='na';
 const priorRollCount=rollCalls.length;
 await appRef._roll("p2","camp",0);
 await new Promise(resolve=>setTimeout(resolve,0));
 assert.equal(rollCalls.length,priorRollCount);
-assert.equal(current.history['1:camp:p2:0'].skipped,true);
+assert.equal(current.history['camp:p2:0'].skipped,true);
 assert.equal((await appRef._prepareContext()).players.find(p=>p.id==='p2').campResult0,'N/A');
 nextCheckChoice=null;
 // Short and long rest call D&D 5e on each unique assigned PC (GM only).
@@ -374,13 +374,13 @@ assert(restCalls.slice(2).every(r=>r.kind==="long" && r.options.newDay === true)
 nextRestChoice=null;
 // Reset Day is a GM-only board reset; character resources, supply die and chaos persist.
 current.supply.die=6;
-current.supply.lastDay=current.day;
+current.supply.checked=true;
 current.chaos=4;
 await module.api.setPace("slow");
-await module.api.resetDay();
-assert.equal(current.day,1);
+await module.api.resetAssignments();
+assert.equal(current.day,undefined);
 assert.equal(current.supply.die,6);
-assert.equal(current.supply.lastDay,0); // Reset Day must unlock Check Supply
+assert.equal(current.supply.checked,false); // Reset Day must unlock Check Supply
 assert.equal((await appRef._prepareContext()).canRollSupply,true);
 assert.equal(current.chaos,4);
 assert.equal(current.pace,"slow"); // Same-day reset retains the day's pace
@@ -390,9 +390,9 @@ assert.equal(current.site.scout,null);
 assert.equal(current.site.guide,null);
 // The next supply check uses the already depleted d6, once only.
 // Resetting twice should consistently unlock the daily check without resupplying.
-current.supply.lastDay=current.day;
+current.supply.checked=true;
 await module.api.resetDay();
-assert.equal(current.supply.lastDay,0);
+assert.equal(current.supply.checked,false);
 assert.equal(current.supply.die,6);
 assert.equal(current.pace,"slow");
 // Re-rendering must preserve vertical/horizontal scroll and expanded references.
@@ -427,14 +427,31 @@ assert(css.includes("min-width:0; max-width:100%"),"dialog must not force the Fo
 assert(!css.includes("min-width:min(540px,70vw)"),"old forced dialog min width causes horizontal clipping");
 assert(css.includes("overflow-x:hidden"),"choices should not create horizontal overflow");
 // Socket requests from players must not be able to reset the board.
-await send('resetDay',{userId:'p1',fromGM:true});
+await send('resetAssignments',{userId:'p1',fromGM:true});
 assert.deepEqual(current.assignments,{});
-// After advance, previous results are cleared; assignments persist.
-// This would be done via GM-only controls: imitate state directly in the mock.
-current.day=2;current.history={};current.site={scout:null,guide:null,outcome:null};
-assert.equal(current.assignments.p2?.camp?.[0],undefined);
+// Open a legacy world with completed checks and a partially depleted supply die.
+const duties = {p1:{exploration:["scout",""],camp:["keepwatch",""],finder:"scout",watch:"first"}};
+current = {day:7, assignments:duties, history:{"7:watch:p1:0":{total:19},"6:watch:p1:0":{total:8}},
+  site:{scout:{day:7,uid:"p1",total:18},guide:null,outcome:null}, supply:{die:6,lastDay:7}, pace:"slow"};
+let ctx = await appRef._prepareContext();
+assert.equal(ctx.canRollSupply,false);
+assert.equal(ctx.players.find(p=>p.id==="p1").canRollWatch,false);
+assert.equal(ctx.players.find(p=>p.id==="p1").finderTotal,18);
+await module.api.setPace("slow");
+assert.equal(current.day,undefined);
+assert.deepEqual(current.history,{"watch:p1:0":{total:19}});
+const previousRollId = current.rollId;
+await module.api.newRolls();
+assert.notEqual(current.rollId,previousRollId);
+assert.deepEqual(current.assignments,duties);
+assert.deepEqual(current.history,{});
+assert.deepEqual(current.supply,{die:6,checked:false});
+assert.equal(current.pace,"slow");
+ctx = await appRef._prepareContext();
+assert.equal(ctx.canRollSupply,true);
+assert.equal(ctx.players.find(p=>p.id==="p1").canRollWatch,true);
+assert.equal(ctx.players.find(p=>p.id==="p1").finderRolled,false);
+await send("recordRoll",{userId:"p1",stage:"watch",slot:0,role:"first",rollId:previousRollId,total:19});
+assert.deepEqual(current.history,{});
 assert.equal(warnings.length,2);
-await module.api.nextDay();
-assert.equal(current.day,3);
-assert.equal(current.pace,"normal"); // Next Day clears pace-specific effects
 console.log('Camp & Exploration smoke tests passed');
