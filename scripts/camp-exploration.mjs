@@ -427,7 +427,9 @@ function mutate(action, payload) {
     } else if (action === "supply") {
       if (state.supply.checked || state.supply.die === 0) return;
       const die=state.supply.die;
-      const roll=await new Roll(`1d${die}`).evaluate();
+      const situational = payload.situational ?? 0;
+      if (!Number.isSafeInteger(situational)) return notifyProblem("Enter a whole-number situational bonus.");
+      const roll=await new Roll(situational ? `1d${die}+@situational` : `1d${die}`,{situational}).evaluate();
       await roll.toMessage({flavor:`Supply die (d${die})`, speaker:{alias:"Party supplies"}});
       state.supply.checked=true;
       if (roll.total <= 2) state.supply.die=SUPPLY_SIZES[SUPPLY_SIZES.indexOf(die)+1] ?? 0;
@@ -467,6 +469,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     const content=root.querySelector(".window-content");
     if (!board) return null;
     return {
+      bonuses:new Map([...root.querySelectorAll("[data-ce-bonus]")].map(el=>[el.dataset.ceBonus,el.value])),
       boardTop:board.scrollTop, boardLeft:board.scrollLeft,
       contentTop:content?.scrollTop ?? 0,
       tableLefts:[...root.querySelectorAll(".ce-scroll")].map(el=>el.scrollLeft),
@@ -478,6 +481,9 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     this._boardView=null;
     if (!view || !this.element) return;
     const root=this.element;
+    for (const input of root.querySelectorAll("[data-ce-bonus]")) {
+      input.value = view.bonuses.get(input.dataset.ceBonus) ?? "";
+    }
     // Expand references first: opening details changes document height.
     root.querySelectorAll("details.ce-reference").forEach((el,i)=>{
       if (i < view.referenceOpen.length) el.open=view.referenceOpen[i];
@@ -551,7 +557,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     const campAssigned=players.filter(p=>p.hasCamp0).length;
     const outcome=siteOutcome(state);
     return {
-      ...context, dc:state.dc,chaos:state.chaos,players,explorers,explorerCount:explorers.length,gm:game.user.isGM,
+      ...context, rollId:state.rollId, dc:state.dc,chaos:state.chaos,players,explorers,explorerCount:explorers.length,gm:game.user.isGM,
       pace:state.pace,paceOptions:PACES.map(p=>({...p,selected:state.pace===p.id})),
       dcOptions:DC_LABELS.map(dc=>({...dc,selected:state.dc===dc.value})),
       supplyDie:state.supply.die,supplyExhausted:!state.supply.die,
@@ -599,11 +605,19 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     root.querySelectorAll("[data-ce-action]").forEach(el=>el.addEventListener("click",async event=>{
       const target=event.currentTarget;
       const action=target.dataset.ceAction;
+      let situational = 0;
+      if (action === "roll" || action === "supply") {
+        const input = target.parentElement.querySelector("[data-ce-bonus]");
+        if (input) {
+          situational = input.value === "" ? 0 : input.valueAsNumber;
+          if (!input.reportValidity() || !Number.isSafeInteger(situational)) return notifyProblem("Enter a whole-number situational bonus.");
+        }
+      }
       if (action === "add-npc") await this._chooseNpc();
       else if (action === "remove-npc") await send("removeNpc", {userId:target.dataset.userId});
       else if (action === "show-players") await showBoardToPlayers();
        else if (action === "pick-role") await this._pickRole(target.dataset.userId,target.dataset.ceField);
-      else if (action === "roll") await this._roll(target.dataset.userId,target.dataset.stage,Number(target.dataset.slot||0));
+      else if (action === "roll") await this._roll(target.dataset.userId,target.dataset.stage,Number(target.dataset.slot||0),situational);
       else if (action === "rest") await this._restParty();
       else if (["supply","newRolls","resetAssignments","reset"].includes(action)) {
         if (!game.user.isGM) return;
@@ -614,7 +628,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
             : "Clear all recorded checks and allow new rolls using the current assignments?";
           if (!await DialogV2.confirm({window:{title:"Confirm journey change"},content:`<p>${question}</p>`})) return;
         }
-        await send(action);
+        await send(action, action === "supply" ? {situational} : {});
       }
     }));
   }
@@ -714,7 +728,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     await ChatMessage.create({content:`<strong>Party ${kind} rest:</strong> ${completed} character(s) completed, ${skipped} cancelled${failed.length ? `; failed: ${foundry.utils.escapeHTML(failed.join(", "))}` : ""}.`});
     if (failed.length) notifyProblem(`Rest failed for ${failed.join(", ")}; see console.`);
   }
-  async _roll(userId,stage,slot) {
+  async _roll(userId,stage,slot,situational=0) {
     if (!game.user.isGM && userId !== game.user.id) return;
     const state=safeState();
     const a=assignment(state,userId),actor=actorFor(userId);
@@ -758,19 +772,21 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     const mode=modeFor(actor,roleDef,check,overloaded,state.pace,manualToolProficient);
     // Role advantage requires the mandatory skill and a qualifying paired
     // skill; the pace can suppress the second skill even if proficient.
+    const config = {options:mode};
+    if (situational) config.parts = [String(situational)];
     let result;
     try {
       if (SKILLS[check] && typeof actor.rollSkill === "function") {
-        result=normalizedRoll(await actor.rollSkill({skill:check,rolls:[{options:mode}]}));
+        result=normalizedRoll(await actor.rollSkill({skill:check,rolls:[config]}));
       } else if (check==="str" && typeof actor.rollAbilityCheck === "function") {
-        result=normalizedRoll(await actor.rollAbilityCheck({ability:"str",rolls:[{options:mode}]}));
+        result=normalizedRoll(await actor.rollAbilityCheck({ability:"str",rolls:[config]}));
       } else {
         const form=await DialogV2.input({window:{title:`${roleDef.name} — manual modifier`},content:`<p>${foundry.utils.escapeHTML(OTHER[check]||check)}: enter the total modifier, including ability, proficiency and any tool bonuses.</p><div class="form-group"><label>Modifier</label><input type="number" name="bonus" value="0" /></div>`,ok:{label:"Roll"}});
         if(!form) return;
         const bonus=Number(form.bonus);
         if(!Number.isFinite(bonus) || Math.abs(bonus)>100) return notifyProblem("Invalid modifier.");
         const formula=mode.advantage?"2d20kh1+@bonus":mode.disadvantage?"2d20kl1+@bonus":"1d20+@bonus";
-        result=await new Roll(formula,{bonus}).evaluate();
+        result=await new Roll(situational ? `${formula}+@situational` : formula,{bonus,situational}).evaluate();
         await result.toMessage({flavor:`${actor.name} · ${roleDef.name} (${OTHER[check] || check})`,speaker:ChatMessage.getSpeaker({actor})});
       }
     } catch(error) {console.error(`${ID} | Roll failed`,error);return ui.notifications.error(`Unable to roll ${roleDef.name}; see console.`);}

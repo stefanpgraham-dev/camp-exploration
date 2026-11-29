@@ -40,7 +40,7 @@ const makeActor=(name,skills)=>({id:name,uuid:`Actor.${name}`,type:"character",n
     const dis=!!rolls[0]?.options?.disadvantage;
     assert(!adv || !dis);
     rollCalls.push({name,skill,options:rolls[0].options});
-    return [{total:skill === "prc" ? 17:19,dice:[{faces:20,results:[{result:16,active:true}]}]}];
+    return [{total:(skill === "prc" ? 17:19) + Number(rolls[0].parts?.[0] ?? 0),dice:[{faces:20,results:[{result:16,active:true}]}]}];
   }
 });
 const gm={id:"gm",name:"GM",isGM:true,active:true};
@@ -53,7 +53,7 @@ const module={};
 let chat=[];
 globalThis.ChatMessage={create:async data=>{chat.push(data);return data;},getSpeaker:({actor})=>({alias:actor.name})};
 globalThis.Roll=class {
-  constructor(formula){this.formula=formula;this.total=2;this.dice=[{faces:20,results:[{result:2,active:true}]}];}
+  constructor(formula,data={}){this.formula=formula;this.total=2+(formula.includes("@situational") ? data.situational : 0);this.dice=[{faces:20,results:[{result:2,active:true}]}];}
   async evaluate(){return this;}
   async toMessage(data){chat.push(data);}
 };
@@ -512,4 +512,23 @@ for (const pace of ["fast","normal","slow"]) {
   }
   await module.api.newRolls();
 }
+assert.equal((template.match(/data-ce-bonus=/g) || []).length,7);
+async function clickWithBonus(dataset, bonus) {
+  const input = {value:String(bonus),valueAsNumber:Number(bonus),reportValidity:()=>true};
+  const button = {dataset,parentElement:{querySelector:()=>input},addEventListener(_,fn){this.click=fn;}};
+  appRef.element = {querySelector:()=>null,querySelectorAll:key=>key==="[data-ce-action]"?[button]:[]};
+  appRef._onRender({},{});
+  await button.click({currentTarget:button});
+  await new Promise(resolve=>setTimeout(resolve,0));
+}
+await clickWithBonus({ceAction:"roll",stage:"exploration",slot:"0",userId:p2.id},-3);
+assert.equal(current.history["exploration:p2:0"].total,16);
+assert.equal(current.history["exploration:p2:0"].natural,16);
+const initialDie=current.supply.die;
+await clickWithBonus({ceAction:"supply"},2);
+assert.equal(current.supply.checked,true);
+assert.equal(current.supply.die,initialDie);
+await module.api.newRolls();
+await clickWithBonus({ceAction:"supply"},-1);
+assert.notEqual(current.supply.die,initialDie);
 console.log('Camp & Exploration smoke tests passed');

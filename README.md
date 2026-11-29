@@ -4,6 +4,8 @@ A small shared party board for a D&D 5e homebrew travel and camping procedure. D
 
 ## What it does
 
+- Each board roll has an optional situational Bonus box. Enter a positive or negative whole number, or leave it blank for zero. The modifier applies to that check’s total. Supply depletion uses the modified total (2 or lower), and natural 1/20 events use the kept d20.
+
 - On Exploration, the GM can select **Add NPC** or drop a world NPC from the Actors directory onto Exploration roles. The GM assigns and rolls its duties. **Remove slot** removes that NPC from the board. New Rolls and Reset Assignments retain the roster.
 
 - Each player self-assigns a **primary Exploration** duty and **primary Campsite** duty. A second duty in either phase is optional, and adds disadvantage to both associated duty rolls. Use the Exploration, Find a Campsite and Campsite Roles tabs to manage travel, finding shelter, and camp duties. Watches and supplies are on Campsite Roles. The board follows the Foundry application theme.
@@ -50,7 +52,7 @@ The Leader's paired alternatives are interpreted as two groups based on the conj
 
 ### GitHub release / manifest URL
 
-Publish this source as the root of a new GitHub repository. On your GitHub repo's **Settings → Actions → General**, allow workflows to read and write contents if needed. Pushing a version change on the `main` branch automatically runs tests and publishes `module.json` and `camp-exploration.zip` as a GitHub release with the tag matching `module.json` (e.g. `v0.4.2`).
+Publish this source as the root of a new GitHub repository. On your GitHub repo's **Settings → Actions → General**, allow workflows to read and write contents if needed. Pushing a version change on the `main` branch automatically runs tests and publishes `module.json` and `camp-exploration.zip` as a GitHub release with the tag matching `module.json` (e.g. `v0.4.3`).
 
 **Then use this URL in Foundry's Install Module → Manifest URL:**
 
@@ -63,7 +65,7 @@ The generated release manifest contains the correct `manifest` and `download` li
 To build without GitHub Actions:
 
 ```bash
-python tools/package.py --repo stefanpgraham-dev/camp-exploration --version 0.4.2
+python tools/package.py --repo stefanpgraham-dev/camp-exploration --version 0.4.3
 ```
 
 Upload both files from `dist/` as assets on the same GitHub release.
@@ -90,4 +92,4 @@ Upload both files from `dist/` as assets on the same GitHub release.
 
 ## Developer notes
 
-Source module id: `camp-exploration`. No external dependencies. Version `0.4.2`.
+Source module id: `camp-exploration`. No external dependencies. Version `0.4.3`.

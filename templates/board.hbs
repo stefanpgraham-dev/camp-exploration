@@ -64,13 +64,13 @@
                 {{#unless exploration0.empty}}<span class="ce-skill-row">{{#each exploration0.skills}}<span class="ce-skill ce-skill--{{state}}" title="{{explanation}}"><span aria-hidden="true">{{prefix}}</span> {{name}}{{#if effect}} <small class="ce-effect">{{effect}}</small>{{/if}}{{#if mandatory}}<b title="Required">*</b>{{/if}}</span>{{/each}}</span>{{/unless}}
                 {{#if exploration0.preview}}<span class="ce-role-preview ce-preview--{{exploration0.preview.state}}">{{exploration0.preview.label}}{{#if exploration0.preview.pair}} · {{exploration0.preview.pair}}{{/if}}</span>{{/if}}
               </button></td>
-            <td class="ce-roll-cell"><button type="button" class="ce-roll" data-ce-action="roll" data-stage="exploration" data-slot="0" data-user-id="{{id}}" {{#unless canRollExp0}}disabled{{/unless}}><i class="fa-solid fa-dice-d20"></i> Roll</button>{{#if expRolled0}}<span class="ce-result">{{expResult0}}</span>{{/if}}</td>
+            <td class="ce-roll-cell">{{#if canRollExp0}}<label class="ce-situational" title="Situational bonus or penalty for this roll">Bonus <input type="number" step="1" placeholder="0" aria-label="Situational bonus for exploration roll" data-ce-bonus="{{../rollId}}-{{id}}-exploration-0-{{exploration0.name}}"></label>{{/if}} <button type="button" class="ce-roll" data-ce-action="roll" data-stage="exploration" data-slot="0" data-user-id="{{id}}" {{#unless canRollExp0}}disabled{{/unless}}><i class="fa-solid fa-dice-d20"></i> Roll</button>{{#if expRolled0}}<span class="ce-result">{{expResult0}}</span>{{/if}}</td>
             <td><button type="button" class="ce-pick{{#if exploration1.favourable}} ce-pick--favoured{{else}}{{#if exploration1.penalized}} ce-pick--penalized{{/if}}{{/if}}" data-ce-action="pick-role" data-ce-field="exploration1" data-user-id="{{id}}" aria-label="Choose secondary exploration duty for {{name}}" {{#unless canPickExploration1}}disabled{{/unless}}>
                 <span class="ce-pick-title">{{exploration1.name}} <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></span>
                 {{#unless exploration1.empty}}<span class="ce-skill-row">{{#each exploration1.skills}}<span class="ce-skill ce-skill--{{state}}" title="{{explanation}}"><span aria-hidden="true">{{prefix}}</span> {{name}}{{#if effect}} <small class="ce-effect">{{effect}}</small>{{/if}}{{#if mandatory}}<b title="Required">*</b>{{/if}}</span>{{/each}}</span>{{/unless}}
                 {{#if exploration1.preview}}<span class="ce-role-preview ce-preview--{{exploration1.preview.state}}">{{exploration1.preview.label}}{{#if exploration1.preview.pair}} · {{exploration1.preview.pair}}{{/if}}</span>{{/if}}
               </button></td>
-            <td class="ce-roll-cell"><button type="button" class="ce-roll" data-ce-action="roll" data-stage="exploration" data-slot="1" data-user-id="{{id}}" {{#unless canRollExp1}}disabled{{/unless}}><i class="fa-solid fa-dice-d20"></i> Roll</button>{{#if expRolled1}}<span class="ce-result">{{expResult1}}</span>{{/if}}</td>
+            <td class="ce-roll-cell">{{#if canRollExp1}}<label class="ce-situational" title="Situational bonus or penalty for this roll">Bonus <input type="number" step="1" placeholder="0" aria-label="Situational bonus for exploration roll" data-ce-bonus="{{../rollId}}-{{id}}-exploration-1-{{exploration1.name}}"></label>{{/if}} <button type="button" class="ce-roll" data-ce-action="roll" data-stage="exploration" data-slot="1" data-user-id="{{id}}" {{#unless canRollExp1}}disabled{{/unless}}><i class="fa-solid fa-dice-d20"></i> Roll</button>{{#if expRolled1}}<span class="ce-result">{{expResult1}}</span>{{/if}}</td>
           </tr>
         {{/each}}
         </tbody>
@@ -106,7 +106,7 @@
                 {{#unless finder.empty}}<span class="ce-skill-row">{{#each finder.skills}}<span class="ce-skill ce-skill--{{state}}" title="{{explanation}}"><span aria-hidden="true">{{prefix}}</span> {{name}}{{#if effect}} <small class="ce-effect">{{effect}}</small>{{/if}}{{#if mandatory}}<b title="Required">*</b>{{/if}}</span>{{/each}}</span>{{/unless}}
                 {{#if finder.preview}}<span class="ce-role-preview ce-preview--{{finder.preview.state}}">{{finder.preview.label}}{{#if finder.preview.pair}} · {{finder.preview.pair}}{{/if}}</span>{{/if}}
               </button></td>
-            <td class="ce-roll-cell"><button type="button" class="ce-roll" data-ce-action="roll" data-stage="finder" data-user-id="{{id}}" {{#unless canRollFinder}}disabled{{/unless}}><i class="fa-solid fa-dice-d20"></i> Roll</button>{{#if finderRolled}}<span class="ce-result">{{finderTotal}}</span>{{/if}}</td>
+            <td class="ce-roll-cell">{{#if canRollFinder}}<label class="ce-situational" title="Situational bonus or penalty for this roll">Bonus <input type="number" step="1" placeholder="0" aria-label="Situational bonus for finder roll" data-ce-bonus="{{../rollId}}-{{id}}-finder-0-{{finder.name}}"></label>{{/if}} <button type="button" class="ce-roll" data-ce-action="roll" data-stage="finder" data-user-id="{{id}}" {{#unless canRollFinder}}disabled{{/unless}}><i class="fa-solid fa-dice-d20"></i> Roll</button>{{#if finderRolled}}<span class="ce-result">{{finderTotal}}</span>{{/if}}</td>
           </tr>
         {{/each}}
         </tbody>
@@ -139,13 +139,13 @@
                 {{#unless camp0.empty}}<span class="ce-skill-row">{{#each camp0.skills}}<span class="ce-skill ce-skill--{{state}}" title="{{explanation}}"><span aria-hidden="true">{{prefix}}</span> {{name}}{{#if effect}} <small class="ce-effect">{{effect}}</small>{{/if}}{{#if mandatory}}<b title="Required">*</b>{{/if}}</span>{{/each}}</span>{{/unless}}
                 {{#if camp0.preview}}<span class="ce-role-preview ce-preview--{{camp0.preview.state}}">{{camp0.preview.label}}{{#if camp0.preview.pair}} · {{camp0.preview.pair}}{{/if}}</span>{{/if}}
               </button></td>
-            <td class="ce-roll-cell"><button type="button" class="ce-roll" data-ce-action="roll" data-stage="camp" data-slot="0" data-user-id="{{id}}" {{#unless canRollCamp0}}disabled{{/unless}}><i class="fa-solid fa-dice-d20"></i> Roll</button>{{#if campRolled0}}<span class="ce-result">{{campResult0}}</span>{{/if}}</td>
+            <td class="ce-roll-cell">{{#if canRollCamp0}}<label class="ce-situational" title="Situational bonus or penalty for this roll">Bonus <input type="number" step="1" placeholder="0" aria-label="Situational bonus for camp roll" data-ce-bonus="{{../rollId}}-{{id}}-camp-0-{{camp0.name}}"></label>{{/if}} <button type="button" class="ce-roll" data-ce-action="roll" data-stage="camp" data-slot="0" data-user-id="{{id}}" {{#unless canRollCamp0}}disabled{{/unless}}><i class="fa-solid fa-dice-d20"></i> Roll</button>{{#if campRolled0}}<span class="ce-result">{{campResult0}}</span>{{/if}}</td>
             <td><button type="button" class="ce-pick{{#if camp1.favourable}} ce-pick--favoured{{else}}{{#if camp1.penalized}} ce-pick--penalized{{/if}}{{/if}}" data-ce-action="pick-role" data-ce-field="camp1" data-user-id="{{id}}" aria-label="Choose secondary camp duty for {{name}}" {{#unless canPickCamp1}}disabled{{/unless}}>
                 <span class="ce-pick-title">{{camp1.name}} <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></span>
                 {{#unless camp1.empty}}<span class="ce-skill-row">{{#each camp1.skills}}<span class="ce-skill ce-skill--{{state}}" title="{{explanation}}"><span aria-hidden="true">{{prefix}}</span> {{name}}{{#if effect}} <small class="ce-effect">{{effect}}</small>{{/if}}{{#if mandatory}}<b title="Required">*</b>{{/if}}</span>{{/each}}</span>{{/unless}}
                 {{#if camp1.preview}}<span class="ce-role-preview ce-preview--{{camp1.preview.state}}">{{camp1.preview.label}}{{#if camp1.preview.pair}} · {{camp1.preview.pair}}{{/if}}</span>{{/if}}
               </button></td>
-            <td class="ce-roll-cell"><button type="button" class="ce-roll" data-ce-action="roll" data-stage="camp" data-slot="1" data-user-id="{{id}}" {{#unless canRollCamp1}}disabled{{/unless}}><i class="fa-solid fa-dice-d20"></i> Roll</button>{{#if campRolled1}}<span class="ce-result">{{campResult1}}</span>{{/if}}</td>
+            <td class="ce-roll-cell">{{#if canRollCamp1}}<label class="ce-situational" title="Situational bonus or penalty for this roll">Bonus <input type="number" step="1" placeholder="0" aria-label="Situational bonus for camp roll" data-ce-bonus="{{../rollId}}-{{id}}-camp-1-{{camp1.name}}"></label>{{/if}} <button type="button" class="ce-roll" data-ce-action="roll" data-stage="camp" data-slot="1" data-user-id="{{id}}" {{#unless canRollCamp1}}disabled{{/unless}}><i class="fa-solid fa-dice-d20"></i> Roll</button>{{#if campRolled1}}<span class="ce-result">{{campResult1}}</span>{{/if}}</td>
           </tr>
         {{/each}}
         </tbody>
@@ -164,7 +164,7 @@
           {{#each players}}
             <tr><td class="ce-player"><strong>{{name}}</strong></td>
             <td><select data-ce-field="watch" data-user-id="{{id}}" {{#unless editable}}disabled{{/unless}}>{{#each watch}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></td>
-            <td class="ce-roll-cell"><span class="ce-skill ce-skill--{{watchSkill.state}}" title="{{watchSkill.explanation}}">{{watchSkill.prefix}} Perception{{#if watchSkill.effect}} <small class="ce-effect">{{watchSkill.effect}}</small>{{/if}}</span> <button type="button" data-ce-action="roll" data-stage="watch" data-user-id="{{id}}" class="ce-roll" {{#unless canRollWatch}}disabled{{/unless}}><i class="fa-solid fa-dice-d20"></i> Roll</button>{{#if watchRolled}}<span class="ce-result">{{watchResult}}</span>{{/if}}</td>
+            <td class="ce-roll-cell"><span class="ce-skill ce-skill--{{watchSkill.state}}" title="{{watchSkill.explanation}}">{{watchSkill.prefix}} Perception{{#if watchSkill.effect}} <small class="ce-effect">{{watchSkill.effect}}</small>{{/if}}</span> {{#if canRollWatch}}<label class="ce-situational" title="Situational bonus or penalty for this roll">Bonus <input type="number" step="1" placeholder="0" aria-label="Situational bonus for watch roll" data-ce-bonus="{{../rollId}}-{{id}}-watch-0"></label>{{/if}} <button type="button" data-ce-action="roll" data-stage="watch" data-user-id="{{id}}" class="ce-roll" {{#unless canRollWatch}}disabled{{/unless}}><i class="fa-solid fa-dice-d20"></i> Roll</button>{{#if watchRolled}}<span class="ce-result">{{watchResult}}</span>{{/if}}</td>
             </tr>
           {{/each}}
           </tbody>
@@ -173,12 +173,12 @@
       <div class="ce-watch-summary">{{#each watchNames}}<p><strong>{{name}}:</strong> {{players}}</p>{{/each}}</div>
     </section>
     <section class="ce-panel">
-      <div class="ce-section-heading"><h2><i class="fa-solid fa-box-open"></i> Supply die</h2><p>New Rolls reopens this check. On a 1 or 2, step the die down one size.</p></div>
+      <div class="ce-section-heading"><h2><i class="fa-solid fa-box-open"></i> Supply die</h2><p>New Rolls reopens this check. On a modified total of 2 or lower, step the die down one size.</p></div>
       <div class="ce-supply-die">{{#if supplyExhausted}}Depleted{{else}}d{{supplyDie}}{{/if}}</div>
       <p class="ce-footnote">Resupply to d8: party supplies &middot; d10: pack animals/mounts &middot; d12: wagons/mounts. Dice step down d12 → d10 → d8 → d6 → d4 → depleted.</p>
       {{#if gm}}
         <div class="ce-supply-actions">
-          <button type="button" data-ce-action="supply" {{#unless canRollSupply}}disabled{{/unless}}><i class="fa-solid fa-dice"></i> Check supply</button>
+          {{#if canRollSupply}}<label class="ce-situational" title="Situational bonus or penalty for this roll">Bonus <input type="number" step="1" placeholder="0" aria-label="Situational bonus for supply roll" data-ce-bonus="{{rollId}}-supply"></label>{{/if}} <button type="button" data-ce-action="supply" {{#unless canRollSupply}}disabled{{/unless}}><i class="fa-solid fa-dice"></i> Check supply</button>
           <label>Resupply <select data-ce-field="resupply"><option value="">Choose…</option>{{#each supplyOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
         </div>
         <button type="button" class="ce-muted-button" data-ce-action="reset">Start new expedition</button>

@@ -340,3 +340,6 @@
 .camp-exploration button:focus-visible { outline:2px solid var(--ce-focus); outline-offset:2px; }
 .camp-exploration [data-ce-panel][hidden] { display:none; }
 .ce-role-dialog { background:var(--ce-panel); color:var(--ce-text); }
+
+.camp-exploration .ce-situational { display:inline-flex; align-items:center; gap:4px; font-size:11px; color:var(--ce-muted); }
+.camp-exploration .ce-situational input { width:5ch; min-width:48px; color:var(--ce-text); background:var(--ce-field); border:1px solid var(--ce-border-subtle); }
