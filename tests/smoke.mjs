@@ -552,4 +552,66 @@ for (const [nature,history] of [[0.5,1],[1,0.5],[0.5,0.5]]) {
   const actor=makeActor("Guide",{nat:nature,his:history});
   assert.equal(rules.pairedAdvantage(actor,guide,"nat","normal"),false);
 }
+// Exercise GM controls through the rendered board handlers.
+async function boardControl(dataset, value, checked) {
+  const field = !!dataset.ceField;
+  const selector = field ? "[data-ce-field]" : "[data-ce-action]";
+  const control = {dataset,value,checked,addEventListener(_,fn){this.run=fn;}};
+  appRef.element = {querySelector:()=>null,querySelectorAll:q=>q===selector?[control]:[]};
+  appRef._onRender(await appRef._prepareContext(),{});
+  await control.run({currentTarget:control});
+  await new Promise(resolve=>setTimeout(resolve,0));
+}
+const gmField=(ceField,userId,value,checked)=>boardControl({ceField,userId},value,checked);
+const correct=(ceAction,stage,userId,slot="0")=>boardControl({ceAction,stage,userId,slot});
+await module.api.resetAssignments();
+await module.api.setPace("normal");
+await gmField("participating",p2.id,undefined,false);
+ctx=await appRef._prepareContext();
+assert(!ctx.players.some(p=>p.id===p2.id));
+assert(!ctx.expPrimary.waiting.includes(p2.name));
+await gmField("participating",p2.id,undefined,true);
+await send("assign",{userId:p1.id,field:"finder",value:"scout"});
+ctx=await appRef._prepareContext();
+assert.equal(ctx.players.find(p=>p.id===p1.id).canRollFinder,false);
+assert.match(ctx.missingFinder,/guide/i);
+await send("assign",{userId:p2.id,field:"finder",value:"guide"});
+for (const [uid,duty,total] of [[p1.id,"scout",18],[p2.id,"guide",17]]) {
+  await send("recordRoll",{userId:uid,stage:"finder",slot:0,role:duty,rollId:current.rollId,total});
+}
+await gmField("dc",null,"20");
+assert.equal(current.site.scout.total,18);
+assert.match(current.site.outcome,/poor/i);
+await correct("reopen","finder",p1.id);
+assert.equal(current.site.guide.total,17);
+assert.equal(current.site.scout,null);
+await send("assign",{userId:p2.id,field:"finder",value:""});
+assert.equal(current.site.guide,null);
+await send("assign",{userId:p1.id,field:"exploration0",value:"traveller"});
+await appRef._roll(p1.id,"exploration",0);
+await new Promise(resolve=>setTimeout(resolve,0));
+await send("assign",{userId:p1.id,field:"exploration1",value:"scout"});
+ctx=await appRef._prepareContext();
+assert.equal(ctx.expSecondary.total,1);
+assert.equal(ctx.explorers.find(p=>p.id===p1.id).expReview0,"Second duty changed");
+await correct("keep","exploration",p1.id);
+assert.equal(current.history["exploration:p1:0"].review,undefined);
+assert.equal((await appRef._prepareContext()).expPrimary.done,1);
+await correct("reopen","exploration",p1.id);
+assert.equal(current.history["exploration:p1:0"],undefined);
+await gmField("resupply",null,"8");
+await clickWithBonus({ceAction:"supply"},0);
+assert.equal(current.supply.die,6);
+await correct("reopen","supply");
+assert.equal(current.supply.die,8);
+assert.equal(current.supply.checked,false);
+p2.character.system.skills.prc.value=0;
+await module.api.setPace("slow");
+await send("assign",{userId:p2.id,field:"exploration0",value:"scout"});
+await module.api.setPace("normal");
+ctx=await appRef._prepareContext();
+assert.equal(ctx.explorers.find(p=>p.id===p2.id).canRollExp0,false);
+const countBefore=rollCalls.length;
+await appRef._roll(p2.id,"exploration",0);
+assert.equal(rollCalls.length,countBefore);
 console.log('Camp & Exploration smoke tests passed');

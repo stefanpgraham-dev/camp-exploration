@@ -343,3 +343,8 @@
 
 .camp-exploration .ce-situational { display:inline-flex; align-items:center; gap:4px; font-size:11px; color:var(--ce-muted); }
 .camp-exploration .ce-situational input { width:5ch; min-width:48px; color:var(--ce-text); background:var(--ce-field); border:1px solid var(--ce-border-subtle); }
+
+.camp-exploration .ce-roster-list { display:flex; flex-wrap:wrap; gap:6px 15px; padding:8px 0; }
+.camp-exploration .ce-roster-list label { display:inline-flex; align-items:center; gap:5px; }
+.camp-exploration .ce-correction { display:block; color:var(--ce-warn-text); background:var(--ce-warn-bg); padding:2px 4px; }
+.camp-exploration .ce-roll-cell .ce-reopen { font-size:11px; min-height:24px; padding:2px 5px; }

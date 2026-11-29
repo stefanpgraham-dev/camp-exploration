@@ -103,7 +103,7 @@ const ROLE_GUIDANCE = {
 const guidance=(stage)=>CATALOG[stage].map(r=>({...r,guidance:ROLE_GUIDANCE[stage]?.[r.id]||""}));
 const SUPPLY_SIZES = [12,10,8,6,4,0];
 const DEFAULT_STATE = {
-  rollId:"initial", dc:15, chaos:3, pace:"normal", supply:{die:8, checked:false}, npcSlots:[], assignments:{},
+  rollId:"initial", dc:15, chaos:3, pace:"normal", supply:{die:8, checked:false}, npcSlots:[], excluded:[], assignments:{},
   history:{}, site:{scout:null,guide:null,outcome:null}
 };
 let app;
@@ -295,6 +295,21 @@ function skillBadgesHTML(actor, def, pace="normal") {
 function selectSimple(options, selected) {
   return options.map(item => ({id:item.id, label:item.name, selected:item.id === selected}));
 }
+function activeFinders(state) {
+  return game.users.filter(user => !user.isGM && !state.excluded.includes(user.id))
+    .map(user => assignment(state,user.id).finder).filter(Boolean);
+}
+function finderWait(state) {
+  const duties = activeFinders(state);
+  return ["scout","guide"].filter(duty => !duties.includes(duty))
+    .map(duty => role("finder",duty).name).join(" and ");
+}
+function dutySlots(current, index, value) {
+  const slots = [...(current || ["",""])];
+  slots[index] = value;
+  if (!slots[0] || slots[0] === "fullrest") slots[1] = "";
+  return slots;
+}
 function siteOutcome(state) {
   const a = state.site.scout, b = state.site.guide;
   if (!a || !b) return null;
@@ -329,11 +344,45 @@ function mutate(action, payload) {
     const npc = state.npcSlots.find(entry => entry.id === uid);
     const actor = actorFor(uid, state);
     if (npc && !payload.fromGM) return;
-    const gmOnly = ["addNpc","removeNpc","dc","chaos","pace","newRolls","resetAssignments","supply","resupply","reset"].includes(action);
+    const gmOnly = ["participate","reopen","keep","addNpc","removeNpc","dc","chaos","pace","newRolls","resetAssignments","supply","resupply","reset"].includes(action);
     // Non-GM players are shown controls for their own rows only. Requests are checked
     // for known users and valid values; no client can directly modify world settings.
     if (gmOnly && !payload.fromGM) return;
-    if (action === "addNpc") {
+    if (state.excluded.includes(uid) && ["assign","recordRoll"].includes(action)) return;
+    if (action === "participate") {
+      if (!user || user.isGM) return;
+      state.excluded = state.excluded.filter(id => id !== uid);
+      if (!payload.included) {
+        state.excluded.push(uid);
+        const a = state.assignments[uid];
+        if (a?.finder) {
+          state.site[a.finder] = null;
+          state.site.outcome = null;
+          a.finder = "";
+        }
+      }
+    } else if (action === "keep" || action === "reopen") {
+      if (payload.rollId !== state.rollId) return;
+      const {stage,slot} = payload;
+      if (stage === "supply") {
+        if (action !== "reopen" || !state.supply.checked || state.supply.beforeCheck == null) return;
+        state.supply.die = state.supply.beforeCheck;
+        state.supply.checked = false;
+        delete state.supply.beforeCheck;
+      } else if (stage === "finder") {
+        const duty = assignment(state,uid).finder;
+        if (action !== "reopen" || state.site[duty]?.uid !== uid) return;
+        state.site[duty] = null;
+        state.site.outcome = null;
+      } else {
+        if (!["exploration","camp","watch"].includes(stage) || ![0,1].includes(slot)) return;
+        const key = `${stage}:${uid}:${slot}`;
+        const entry = state.history[key];
+        if (!entry) return;
+        if (action === "reopen") delete state.history[key];
+        else delete entry.review;
+      }
+    } else if (action === "addNpc") {
       const selected = game.actors.get(payload.actorId);
       if (selected?.type !== "npc") return notifyProblem("Choose an NPC from the Actors directory.");
       if (state.npcSlots.some(entry => entry.actorId === selected.id)) return notifyProblem("That NPC already has an exploration slot.");
@@ -352,22 +401,35 @@ function mutate(action, payload) {
         if (value && !role("finder", value)) return;
         if (value && !eligible(uid, role("finder",value),state.pace)) return notifyProblem(`${npc ? actor.name : user.name} does not meet the required skill with the selected pace.`);
         if (value && Object.entries(state.assignments).some(([otherId, other])=> otherId !== uid && other.finder === value)) return notifyProblem(`${role("finder",value).name} is already assigned.`);
+        if (a.finder === value) return;
+        if (a.finder) state.site[a.finder] = null;
         a.finder = value;
-        state.site = {scout:null,guide:null,outcome:null};
+        state.site.outcome = null;
       } else if (field === "watch") {
         if (!WATCHES.some(w=>w.id === value)) return;
+        if (a.watch !== value) delete state.history[`watch:${uid}:0`];
         a.watch=value;
       } else if (/^(exploration|camp)[01]$/.test(field)) {
         const stage=field.replace(/[01]$/, ""), idx=Number(field.slice(-1));
         if (value && !role(stage,value)) return;
         if (value && !eligible(uid,role(stage,value),state.pace)) return notifyProblem(`${npc ? actor.name : user.name} does not meet the required skill for ${role(stage,value).name} at the selected pace.`);
-        const selected=[...(a[stage] || ["",""])];
+        const old = a[stage] || ["",""];
+        const selected = dutySlots(old,idx,value);
         if (value && selected[1-idx] === value) return;
         if (stage === "camp" && idx === 1 && (selected[0] === "fullrest" || value === "fullrest")) return;
-        selected[idx]=value;
-        if (!selected[0] || (stage === "camp" && selected[0] === "fullrest")) selected[1]="";
         a[stage]=selected;
-        for (let slot=0;slot<2;slot++) delete state.history[`${stage}:${uid}:${slot}`];
+        for (const slot of [0,1]) {
+          const key = `${stage}:${uid}:${slot}`;
+          const entry = state.history[key];
+          if (!entry) continue;
+          if (!selected[slot] || selected[slot] === "fullrest") delete state.history[key];
+          else if (old[slot] !== selected[slot]) entry.review = "Duty changed";
+          else if (!!old[1] !== !!selected[1] && !entry.skipped) {
+            const def = role(stage,selected[slot]);
+            const projected = entry.check && modeFor(actor,def,entry.check,!!selected[1],state.pace,entry.toolProficient);
+            if (!projected || rollModeLabel(projected) !== entry.mode) entry.review ||= "Second duty changed";
+          }
+        }
       } else return;
       state.assignments[uid]=a;
     } else if (action === "recordRoll") {
@@ -376,8 +438,9 @@ function mutate(action, payload) {
       const stage = String(payload.stage || ""), slot = Number(payload.slot);
       const a = assignment(state,uid);
       if (payload.rollId !== state.rollId) return;
+      if (stage !== "watch" && !eligible(uid,role(stage,payload.role),state.pace)) return;
       if (stage === "finder") {
-        if (!role("finder",a.finder) || payload.role !== a.finder) return;
+        if (finderWait(state) || !role("finder",a.finder) || payload.role !== a.finder) return;
         if (state.site[a.finder]) return;
         state.site[a.finder]={uid,total:Number(payload.total),natural:payload.natural ?? null};
         const outcome=siteOutcome(state);
@@ -393,7 +456,7 @@ function mutate(action, payload) {
         if (payload.na && !(stage === "camp" && payload.role === "downtime")) return;
         state.history[key] = payload.na
           ? {skipped:true,total:null,natural:null}
-          : {total:Number(payload.total),natural:payload.natural ?? null};
+          : {total:Number(payload.total),natural:payload.natural ?? null,check:payload.check,mode:payload.mode,toolProficient:!!payload.toolProficient};
       } else if (stage === "watch") {
         if (!a.watch || payload.role !== a.watch) return;
         const key=`watch:${uid}:0`;
@@ -403,7 +466,7 @@ function mutate(action, payload) {
     } else if (action === "dc") {
       const dc=Number(payload.value);
       if (!DC_LABELS.some(v=>v.value===dc)) return;
-      state.dc=dc; state.site={scout:null,guide:null,outcome:null};
+      state.dc=dc; state.site.outcome=siteOutcome(state)?.title ?? null;
     } else if (action === "chaos") {
       const chaos=Number(payload.value);
       if (!Number.isInteger(chaos) || chaos < 0 || chaos > 9) return;
@@ -418,12 +481,14 @@ function mutate(action, payload) {
       state.history = {};
       state.site = {scout:null, guide:null, outcome:null};
       state.supply.checked = false;
+      delete state.supply.beforeCheck;
       if (action !== "newRolls") state.assignments = {};
       if (action === "reset") state.pace = "normal";
     } else if (action === "resupply") {
       const die=Number(payload.value);
       if (![8,10,12].includes(die)) return;
       state.supply.die=die;
+      if (state.supply.checked) state.supply.beforeCheck=die;
       // Resupply does not grant a second supply check before New Rolls.
     } else if (action === "supply") {
       if (state.supply.checked || state.supply.die === 0) return;
@@ -432,6 +497,7 @@ function mutate(action, payload) {
       if (!Number.isSafeInteger(situational)) return notifyProblem("Enter a whole-number situational bonus.");
       const roll=await new Roll(situational ? `1d${die}+@situational` : `1d${die}`,{situational}).evaluate();
       await roll.toMessage({flavor:`Supply die (d${die})`, speaker:{alias:"Party supplies"}});
+      state.supply.beforeCheck=die;
       state.supply.checked=true;
       if (roll.total <= 2) state.supply.die=SUPPLY_SIZES[SUPPLY_SIZES.indexOf(die)+1] ?? 0;
       await ChatMessage.create({content:roll.total <= 2 ? `<strong>Supplies shrink:</strong> d${die} → ${state.supply.die ? `d${state.supply.die}` : "depleted"}.` : `<strong>Supplies hold:</strong> still d${die}.`});
@@ -516,7 +582,9 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     const state=safeState();
     const users = game.users.filter(u=>!u.isGM).sort((a,b)=>a.name.localeCompare(b.name));
     const npcs = state.npcSlots.map(slot => ({id:slot.id, name:game.actors.get(slot.actorId)?.name ?? slot.name, isNpc:true}));
-    const explorers = [...users, ...npcs].map(user=>{
+    const roster = users.map(u=>({id:u.id,name:u.name,included:!state.excluded.includes(u.id)}));
+    const missingFinder = finderWait(state);
+    const explorers = [...users.filter(u=>!state.excluded.includes(u.id)), ...npcs].map(user=>{
       const a=assignment(state,user.id), actor=actorFor(user.id,state);
       const editable=game.user.isGM || game.user.id === user.id;
       const hist=(stage,slot)=>state.history[`${stage}:${user.id}:${slot}`];
@@ -524,7 +592,14 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
         idx ? "— No second duty —" : "— Choose a role —",state.pace,
         (a[stage]||[]).filter(Boolean).length > 1);
       const rolled0=hist("exploration",0),rolled1=hist("exploration",1),rolledC0=hist("camp",0),rolledC1=hist("camp",1);
+      const blocked = (stage,key) => !!key && !eligible(user.id,role(stage,key),state.pace);
+      const expBlocked0=blocked("exploration",a.exploration?.[0]), expBlocked1=blocked("exploration",a.exploration?.[1]);
+      const campBlocked0=blocked("camp",a.camp?.[0]), campBlocked1=blocked("camp",a.camp?.[1]);
+      const finderBlocked=blocked("finder",a.finder);
       return {
+        expBlocked0,expBlocked1,campBlocked0,campBlocked1,finderBlocked,
+        expReview0:rolled0?.review,expReview1:rolled1?.review,campReview0:rolledC0?.review,campReview1:rolledC1?.review,
+        fullRest:a.camp?.[0]==="fullrest",
         id:user.id,name:user.name,isNpc:!!user.isNpc,active:user.active,actorName:actor?.name || "No assigned character",
         editable,hasActor:!!actor,watchSkill:skillBadges(actor,{checks:["prc"]},state.pace)[0],
         canPickExploration1:editable && !!a.exploration?.[0],
@@ -533,10 +608,10 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
         camp0:choices("camp",0),camp1:choices("camp",1),
         hasExploration0:!!a.exploration?.[0],hasExploration1:!!a.exploration?.[1],
         hasCamp0:!!a.camp?.[0],hasCamp1:!!a.camp?.[1],
-        canRollExp0:editable&&!!actor&&!!a.exploration?.[0]&&!rolled0,
-        canRollExp1:editable&&!!actor&&!!a.exploration?.[1]&&!rolled1,
-        canRollCamp0:editable&&!!actor&&!!a.camp?.[0]&&!rolledC0&&a.camp[0]!=="fullrest",
-        canRollCamp1:editable&&!!actor&&!!a.camp?.[1]&&!rolledC1&&a.camp[1]!=="fullrest",
+        canRollExp0:!expBlocked0&&editable&&!!actor&&!!a.exploration?.[0]&&!rolled0,
+        canRollExp1:!expBlocked1&&editable&&!!actor&&!!a.exploration?.[1]&&!rolled1,
+        canRollCamp0:!campBlocked0&&editable&&!!actor&&!!a.camp?.[0]&&!rolledC0&&a.camp[0]!=="fullrest",
+        canRollCamp1:!campBlocked1&&editable&&!!actor&&!!a.camp?.[1]&&!rolledC1&&a.camp[1]!=="fullrest",
         expResult0:rolled0?.total,expResult1:rolled1?.total,
         campResult0:rolledC0?.skipped?"N/A":rolledC0?.total,
         campResult1:rolledC1?.skipped?"N/A":rolledC1?.total,
@@ -546,7 +621,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
         finderSelected:!!a.finder,
         finderRolled:!!(a.finder && state.site[a.finder]),
         finderTotal:a.finder && state.site[a.finder] ? state.site[a.finder]?.total : null,
-        canRollFinder:editable&&!!actor&&!!a.finder&&!(state.site[a.finder]),
+        canRollFinder:!missingFinder&&!finderBlocked&&editable&&!!actor&&!!a.finder&&!(state.site[a.finder]),
         canRollWatch:editable&&!!actor&&!!a.watch&&!hist("watch",0),
         watchRolled:!!hist("watch",0),watchResult:hist("watch",0)?.total,
         note: !actor ? "Assign a character in User Configuration to enable rolls." : ""
@@ -556,8 +631,19 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     const finders=players.filter(p=>p.finderSelected).length;
     const explorationAssigned=explorers.filter(p=>p.hasExploration0).length;
     const campAssigned=players.filter(p=>p.hasCamp0).length;
+    function progress(rows, rolled, review) {
+      const waiting = rows.filter(row=>!row[rolled] || row[review]);
+      return {done:rows.length-waiting.length,total:rows.length,waiting:waiting.map(row=>row.name).join(", ")};
+    }
+    const progressByStage = {
+      expPrimary:progress(explorers,"expRolled0","expReview0"),
+      expSecondary:progress(explorers.filter(row=>row.hasExploration1),"expRolled1","expReview1"),
+      campPrimary:progress(players.filter(row=>!row.fullRest),"campRolled0","campReview0"),
+      campSecondary:progress(players.filter(row=>row.hasCamp1),"campRolled1","campReview1")
+    };
     const outcome=siteOutcome(state);
     return {
+      roster,missingFinder,...progressByStage,canReopenSupply:state.supply.checked && state.supply.beforeCheck != null,
       ...context, rollId:state.rollId, dc:state.dc,chaos:state.chaos,players,explorers,explorerCount:explorers.length,gm:game.user.isGM,
       pace:state.pace,paceOptions:PACES.map(p=>({...p,selected:state.pace===p.id})),
       dcOptions:DC_LABELS.map(dc=>({...dc,selected:state.dc===dc.value})),
@@ -599,7 +685,8 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     root.querySelectorAll("[data-ce-field]").forEach(el=>el.addEventListener("change",event=>{
       const target=event.currentTarget;
       const field=target.dataset.ceField;
-      if (field === "dc" || field === "chaos" || field === "pace") send(field,{value:target.value});
+      if (field === "participating") send("participate",{userId:target.dataset.userId,included:target.checked});
+      else if (field === "dc" || field === "chaos" || field === "pace") send(field,{value:target.value});
       else if (field === "resupply") send("resupply",{value:target.value});
       else send("assign",{userId:target.dataset.userId,field,value:target.value});
     }));
@@ -614,7 +701,11 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
           if (!input.reportValidity() || !Number.isSafeInteger(situational)) return notifyProblem("Enter a whole-number situational bonus.");
         }
       }
-      if (action === "add-npc") await this._chooseNpc();
+      if (action === "keep" || action === "reopen") {
+        if (!game.user.isGM) return;
+        await send(action,{userId:target.dataset.userId,stage:target.dataset.stage,slot:Number(target.dataset.slot||0),rollId:context.rollId});
+      }
+      else if (action === "add-npc") await this._chooseNpc();
       else if (action === "remove-npc") await send("removeNpc", {userId:target.dataset.userId});
       else if (action === "show-players") await showBoardToPlayers();
        else if (action === "pick-role") await this._pickRole(target.dataset.userId,target.dataset.ceField);
@@ -657,6 +748,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       return notifyProblem("Choose an active primary duty before adding a second duty.");
     const emptyLabel = field === "finder" ? "Not finding campsite" : field.endsWith("1") ? "No second duty" : "Not assigned";
     const options=[{id:"",name:emptyLabel},...CATALOG[stage]];
+    const unavailable=[];
     const rows=options.map(def=>{
       const allowed=!def.id || eligible(userId,def,state.pace);
       const conflicting=stage === "finder" && !!def.id && Object.entries(state.assignments)
@@ -668,19 +760,23 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       const highlight=badges.some(b=>b.state==="favoured") ? " ce-role-favoured"
         : badges.some(b=>b.state==="suppressed") ? " ce-role-penalized" : "";
       const reason=conflicting ? "Already assigned" : duplicate ? "Already selected" : !allowed ? "Required skill proficiency missing" : secondFullRest ? "Not a second duty" : "";
-      return `<label class="ce-role-option${blocked ? " ce-role-unavailable" : ""}${highlight}">
+      const proposed = match ? dutySlots(a[stage],Number(match[2]),def.id) : [];
+      const preview = defaultPreview(actor,def,state.pace,proposed.filter(Boolean).length>1);
+      const row = `<label class="ce-role-option${blocked ? " ce-role-unavailable" : ""}${highlight}">
         <input type="radio" name="role" value="${def.id}" ${def.id === selected ? "checked" : ""} ${blocked ? "disabled" : ""}/>
         <span class="ce-role-option-body"><span class="ce-role-option-head"><strong>${foundry.utils.escapeHTML(def.name)}</strong>${reason ? `<em>${reason}</em>` : ""}</span>
         ${def.note ? `<span class="ce-role-note">${foundry.utils.escapeHTML(def.note)}</span>` : ""}
         <span class="ce-skill-row">${skillBadgesHTML(actor,def,state.pace)}</span>
-        ${defaultPreview(actor,def,state.pace,stage!=="finder" && (a[stage]||[]).filter(Boolean).length>0)?.label
-          ? `<small class="ce-role-preview">${foundry.utils.escapeHTML(defaultPreview(actor,def,state.pace,stage!=="finder" && (a[stage]||[]).filter(Boolean).length>0).label)} · ${foundry.utils.escapeHTML(defaultPreview(actor,def,state.pace,stage!=="finder" && (a[stage]||[]).filter(Boolean).length>0).pair)}</small>`
-          : ""}</span>
+        ${preview ? `<small class="ce-role-preview">${foundry.utils.escapeHTML(preview.label)}${preview.pair ? ` · ${foundry.utils.escapeHTML(preview.pair)}` : ""}</small>` : ""}</span>
       </label>`;
+      if (!blocked) return row;
+      unavailable.push(row);
+      return "";
     }).join("");
     const result=await DialogV2.input({window:{title:`Choose ${stage === "finder" ? "campsite finder" : stage} role — ${name}`},
       content:`<div class="ce-role-dialog">
         <p class="ce-role-intro">Skills for <strong>${foundry.utils.escapeHTML(actor?.name || "an unassigned character")}</strong> · <strong>${foundry.utils.escapeHTML(state.pace.toUpperCase())}</strong> pace.</p>
+        <details class="ce-picker-help"><summary>Skill badges and advantage rules</summary>
         <div class="ce-role-legend" aria-label="Skill suitability legend">
           <span class="ce-skill ce-skill--partial">½ Role eligibility only</span>
           <span class="ce-skill ce-skill--proficient">✓ Qualifies</span>
@@ -689,7 +785,8 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
           <span class="ce-skill ce-skill--favoured">▲ PACE ADV · Slow</span>
         </div>
         <p class="ce-role-help">* Required skill. Paired-role advantage needs the mandatory skill AND one complementary qualifying skill. The displayed default check preview is updated for the selected pace. Proficiency bonuses remain unchanged; a second duty is a separate penalty.</p>
-        <div class="ce-role-choices">${rows}</div>
+        </details>
+        <div class="ce-role-choices">${rows}${unavailable.length ? `<details><summary>Show unavailable (${unavailable.length})</summary>${unavailable.join("")}</details>` : ""}</div>
       </div>`,
       ok:{label:"Assign role"}});
     if (!result || typeof result.role !== "string") return;
@@ -740,7 +837,9 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     const roleDef=stage === "watch" ? {id:"watch",name:"Campsite Watch",checks:["prc"],required:"prc"} : role(stage,key);
     if (!roleDef || roleDef.id === "fullrest") return;
     const rollId=state.rollId;
-    if(stage === "finder" && Object.entries(state.assignments).filter(([,as])=>!!as.finder).length!==2)
+    if (state.excluded.includes(userId)) return;
+    if (stage !== "watch" && !eligible(userId,roleDef,state.pace)) return notifyProblem("Choose an eligible duty for the current pace.");
+    if(stage === "finder" && finderWait(state))
       return notifyProblem("Exactly two players must find the campsite: one Scout and one Guide.");
     if(stage === "finder" && state.site[key]) return;
     if(stage !== "finder" && state.history[`${stage}:${userId}:${slot}`]) return;
@@ -797,7 +896,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     if(natural===1 || natural===20) {
       await ChatMessage.create({content:`<strong>${foundry.utils.escapeHTML(roleDef.name)}:</strong> natural ${natural}. ${natural===1 ? "A complication may occur" : "An opportunity may arise"} — GM adjudicates; no effect applied automatically.`,speaker:ChatMessage.getSpeaker({actor})});
     }
-    send("recordRoll",{userId,stage,slot,role:key,rollId,total:result.total,natural});
+    send("recordRoll",{userId,stage,slot,role:key,rollId,total:result.total,natural,check,mode:rollModeLabel(mode),toolProficient:manualToolProficient});
   }
 }
 
