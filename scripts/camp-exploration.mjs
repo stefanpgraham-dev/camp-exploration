@@ -153,7 +153,7 @@ function paceEffect(skill, pace="normal") {
 function effectiveQualification(actor, skill, pace="normal") {
   if (!actor || !SKILLS[skill]) return false;
   const rank=Number(actor.system?.skills?.[skill]?.value || 0);
-  return rank >= 1 || paceEffect(skill,pace) === "advantage";
+  return rank >= 0.5 || paceEffect(skill,pace) === "advantage";
 }
 function proficiencyAdvantageTier(actor, skill, pace="normal") {
   // 0 = normal, 1 = advantage, 2 = protected advantage from Expertise.
@@ -260,11 +260,12 @@ function skillBadges(actor, roleDef, pace="normal") {
       } else if (impact === "disadvantage") {
         const qualifies=proficiencyAdvantageTier(actor,code,pace)>0;
         effect = rank >= 1 ? qualifies ? "COUNTS" : "OFFSET" : "";
-        state = rank >= 2 ? "expertise" : rank >= 1 ? "suppressed" : "untrained";
+        if (rank === 1) state = "suppressed";
         explanation = rank >= 2
           ? "Expertise still counts toward the two-skill requirement after one pace penalty. It does not grant role advantage without the required complementary skill."
           : rank >= 1
             ? "Pace offsets this ordinary proficiency for the two-skill advantage requirement; proficiency bonus remains on the roll."
+            : rank >= 0.5 ? "Half proficiency meets the role requirement. It contributes no advantage."
             : "Untrained; the pace penalty does not impose disadvantage by itself.";
       } else {
         explanation = `${training}; ${rank >= 1 ? "counts toward a two-skill requirement, but does not grant advantage alone" : "does not count toward the skill pair"}.`;
@@ -681,6 +682,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       content:`<div class="ce-role-dialog">
         <p class="ce-role-intro">Skills for <strong>${foundry.utils.escapeHTML(actor?.name || "an unassigned character")}</strong> · <strong>${foundry.utils.escapeHTML(state.pace.toUpperCase())}</strong> pace.</p>
         <div class="ce-role-legend" aria-label="Skill suitability legend">
+          <span class="ce-skill ce-skill--partial">½ Role eligibility only</span>
           <span class="ce-skill ce-skill--proficient">✓ Qualifies</span>
           <span class="ce-skill ce-skill--suppressed">✓ OFFSET · does not count</span>
           <span class="ce-skill ce-skill--expertise">★ COUNTS · Expertise</span>

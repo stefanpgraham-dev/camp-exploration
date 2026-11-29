@@ -531,4 +531,25 @@ assert.equal(current.supply.die,initialDie);
 await module.api.newRolls();
 await clickWithBonus({ceAction:"supply"},-1);
 assert.notEqual(current.supply.die,initialDie);
+// Half proficiency opens required skills and alternatives, without supplying either half of a pair.
+p2.character.system.skills.prc.value=0.5;
+p2.character.system.skills.ste={value:1};
+const scout=getRole("exploration","scout");
+for (const pace of ["normal","fast","slow"]) {
+  await module.api.setPace(pace);
+  assert(rules.eligible(p2.id,scout,pace));
+  nextRoleChoice="scout";
+  await appRef._pickRole(p2.id,"exploration0");
+  assert.equal(current.assignments[p2.id].exploration[0],"scout");
+  await appRef._roll(p2.id,"exploration",0);
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(rollCalls.at(-1).options.advantage,pace==="slow");
+  assert.equal(rules.skillBadges(p2.character,scout,pace)[0].prefix,"½");
+  await module.api.newRolls();
+}
+const guide=getRole("exploration","guide");
+for (const [nature,history] of [[0.5,1],[1,0.5],[0.5,0.5]]) {
+  const actor=makeActor("Guide",{nat:nature,his:history});
+  assert.equal(rules.pairedAdvantage(actor,guide,"nat","normal"),false);
+}
 console.log('Camp & Exploration smoke tests passed');
