@@ -139,7 +139,14 @@ function safeState() {
   return state;
 }
 function actorFor(userId, state) {
-  if (!userId.startsWith("npc-")) return game.users.get(userId)?.character || null;
+  if (!userId.startsWith("npc-")) {
+    const user=game.users.get(userId);
+    const assigned=user?.character;
+    if (assigned?.system && typeof assigned==="object") return assigned;
+    // Resolve an assigned ID if the User document has not resolved it yet.
+    const actorId=typeof assigned==="string" ? assigned : user?._source?.character;
+    return typeof actorId==="string" ? game.actors?.get(actorId) ?? null : null;
+  }
   const slot = (state ?? safeState()).npcSlots.find(entry => entry.id === userId);
   return slot ? game.actors.get(slot.actorId) ?? null : null;
 }
@@ -221,6 +228,7 @@ function roleSkillGroups(roleDef) {
   };
 }
 function skillCounts(actor,skill,pace="normal",confirmedTool=false,visibility=null,finder=false) {
+  if (!actor) return false;
   if (SKILLS[skill]) return proficiencyAdvantageTier(actor,skill,pace,visibility,finder)>0;
   if (visibilityPenalty(actor,skill,visibility,finder)) return false;
   // Tool/map proficiencies are not consistently accessible across D&D 5e
@@ -231,10 +239,10 @@ function skillCounts(actor,skill,pace="normal",confirmedTool=false,visibility=nu
 // first-group skill is required; complementary skills are not required.
 function eligible(userId,roleDef,pace="normal") {
   if (!roleDef) return false;
-  const {first}=roleSkillGroups(roleDef);
-  if (!first.length) return true;
   const actor=actorFor(userId);
   if (!actor) return false;
+  const {first}=roleSkillGroups(roleDef);
+  if (!first.length) return true;
   // Manual/unverified tools can satisfy alternative or first-listed tools.
   return first.some(skill=>!SKILLS[skill] || effectiveQualification(actor,skill,pace));
 }
@@ -251,6 +259,7 @@ function pairedAdvantage(actor,roleDef,choice,pace="normal",confirmedTool=false,
   return qualifiedFirst && qualifiedSecond;
 }
 function modeFor(actor,roleDef,choice,overloaded,pace="normal",confirmedTool=false,visibility=null,finder=false) {
+  if (!actor) return {advantage:false,disadvantage:false};
   const basePair=pairedAdvantage(actor,roleDef,choice,pace,confirmedTool);
   const paired=pairedAdvantage(actor,roleDef,choice,pace,confirmedTool,visibility,finder);
   const slow=paceEffect(choice,pace)==="advantage";
@@ -271,7 +280,7 @@ function rollModeLabel(mode) {
 }
 function defaultPreview(actor,def,pace="normal",overloaded=false,visibility=null,finder=false) {
   const check=def?.checks?.[0];
-  if (!check || check==="downtime") return null;
+  if (!actor || !check || check==="downtime") return null;
   const mode=modeFor(actor,def,check,overloaded,pace,false,visibility,finder);
   const {first,second}=roleSkillGroups(def);
   const pair=second.length>0;
@@ -303,7 +312,7 @@ function skillBadges(actor, roleDef, pace="normal", visibility=null, finder=fals
   return (roleDef?.checks || []).map(code => {
     const name = SKILLS[code] || OTHER[code] || code;
     const mandatory = roleSkillGroups(roleDef).first.includes(code);
-    let state = "unknown", prefix = "?", explanation = "Check character sheet";
+    let state = "unknown", prefix = "?", explanation = actor ? "Check character sheet" : "No assigned character; assign one in Foundry User Configuration";
     let effect = "";
     if (SKILLS[code] && actor) {
       const rank = skillRank(actor,code);
@@ -333,7 +342,7 @@ function skillBadges(actor, roleDef, pace="normal", visibility=null, finder=fals
     } else if (code === "str") {
       state = "ability"; prefix = "–"; explanation = "Ability check; no skill proficiency needed";
     }
-    const penalty=visibilityPenalty(actor,code,visibility,finder);
+    const penalty=actor ? visibilityPenalty(actor,code,visibility,finder) : "";
     if (penalty) {
       const counts=skillCounts(actor,code,pace,false,visibility,finder);
       effect=counts ? "VIS COUNTS" : "VIS OFFSET";
@@ -466,6 +475,7 @@ function mutate(action, payload) {
       const a = structuredClone(assignment(state, uid));
       if (field === "finder") {
         if (value && !role("finder", value)) return;
+        if (value && !actor) return notifyProblem("Assign a character to this player in Foundry User Configuration first.");
         if (value && !eligible(uid, role("finder",value),state.pace)) return notifyProblem(`${npc ? actor.name : user.name} does not meet the required skill with the selected pace.`);
         if (value && Object.entries(state.assignments).some(([otherId, other])=> otherId !== uid && other.finder === value)) return notifyProblem(`${role("finder",value).name} is already assigned.`);
         if (a.finder === value) return;
@@ -474,11 +484,13 @@ function mutate(action, payload) {
         state.site.outcome = null;
       } else if (field === "watch") {
         if (!WATCHES.some(w=>w.id === value)) return;
+        if (value && !actor) return notifyProblem("Assign a character to this player in Foundry User Configuration first.");
         if (a.watch !== value) delete state.history[`watch:${uid}:0`];
         a.watch=value;
       } else if (/^(exploration|camp)[01]$/.test(field)) {
         const stage=field.replace(/[01]$/, ""), idx=Number(field.slice(-1));
         if (value && !role(stage,value)) return;
+        if (value && !actor) return notifyProblem("Assign a character to this player in Foundry User Configuration first.");
         if (value && !eligible(uid,role(stage,value),state.pace)) return notifyProblem(`${npc ? actor.name : user.name} does not meet the required skill for ${role(stage,value).name} at the selected pace.`);
         const old = a[stage] || ["",""];
         const selected = dutySlots(old,idx,value);
@@ -505,7 +517,7 @@ function mutate(action, payload) {
       const stage = String(payload.stage || ""), slot = Number(payload.slot);
       const a = assignment(state,uid);
       if (payload.rollId !== state.rollId) return;
-      if (stage !== "watch" && !eligible(uid,role(stage,payload.role),state.pace)) return;
+      if (!actor || (stage !== "watch" && !eligible(uid,role(stage,payload.role),state.pace))) return;
       if (stage === "finder") {
         if (finderWait(state) || !role("finder",a.finder) || payload.role !== a.finder) return;
         if (state.site[a.finder]) return;
@@ -837,7 +849,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       const badges=skillBadges(actor,def,state.pace,state,stage==="finder");
       const highlight=badges.some(b=>b.state==="favoured") ? " ce-role-favoured"
         : badges.some(b=>b.state==="suppressed") ? " ce-role-penalized" : "";
-      const reason=conflicting ? "Already assigned" : duplicate ? "Already selected" : !allowed ? "First-group skill needs at least half proficiency" : secondFullRest ? "Not a second duty" : "";
+      const reason=!def.id ? "" : !actor ? "No assigned character" : conflicting ? "Already assigned" : duplicate ? "Already selected" : !allowed ? "First-group skill needs at least half proficiency" : secondFullRest ? "Not a second duty" : "";
       const proposed = match ? dutySlots(a[stage],Number(match[2]),def.id) : [];
       const preview = defaultPreview(actor,def,state.pace,proposed.filter(Boolean).length>1,state,stage==="finder");
       const row = `<label class="ce-role-option${blocked ? " ce-role-unavailable" : ""}${highlight}">
@@ -854,6 +866,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     const result=await DialogV2.input({window:{title:`Choose ${stage === "finder" ? "campsite finder" : stage} role — ${name}`},
       content:`<div class="ce-role-dialog">
         <p class="ce-role-intro">Skills for <strong>${foundry.utils.escapeHTML(actor?.name || "an unassigned character")}</strong> · <strong>${foundry.utils.escapeHTML(state.pace.toUpperCase())}</strong> pace.</p>
+        ${!actor ? `<p class="ce-correction">No character is assigned to this user. In Foundry, right-click the player in the Players list, choose User Configuration and select their character. An open character sheet or selected token is not an assignment.</p>` : ""}
         <details class="ce-picker-help"><summary>Skill badges and advantage rules</summary>
         <div class="ce-role-legend" aria-label="Skill suitability legend">
           <span class="ce-skill ce-skill--partial">½ Role eligible · no paired ADV</span>
@@ -870,6 +883,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!result || typeof result.role !== "string") return;
     if (result.role === selected) return;
     const chosen=role(stage,result.role);
+    if (chosen && !actorFor(userId)) return notifyProblem("Assign a character in Foundry User Configuration first.");
     if (chosen && !eligible(userId,chosen,state.pace)) return notifyProblem("Required skill is not suitable at the selected pace.");
     if (chosen && stage === "finder" && Object.entries(safeState().assignments).some(([id,x])=>id!==userId && x.finder===result.role))
       return notifyProblem("This campsite-finding role is already assigned.");
@@ -993,6 +1007,8 @@ Hooks.once("ready",()=>{
     }
   });
   Hooks.on("updateActor",()=>app?.render());
+  Hooks.on("updateUser",()=>app?.render());
+  Hooks.on("deleteActor",()=>app?.render());
   Hooks.on("updateSetting",(setting)=>{
     if(setting.key===`${ID}.state`)app?.render();
     if(setting.key===`${ID}.openRequest` && !game.user.isGM)openBoard();

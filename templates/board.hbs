@@ -94,7 +94,7 @@
         <tbody>
         {{#each explorers}}
           <tr>
-            <td class="ce-player"><strong>{{name}}</strong>{{#if isNpc}}<small>NPC</small>{{#if ../gm}}<button type="button" data-ce-action="remove-npc" data-user-id="{{id}}" aria-label="Remove {{name}} from exploration">Remove slot</button>{{/if}}{{else}}<small>{{actorName}}</small>{{/if}}{{#if visibilityLabel}}<small>{{visibilityLabel}}</small>{{/if}}</td>
+            <td class="ce-player"><strong>{{name}}</strong>{{#if isNpc}}<small>NPC</small>{{#if ../gm}}<button type="button" data-ce-action="remove-npc" data-user-id="{{id}}" aria-label="Remove {{name}} from exploration">Remove slot</button>{{/if}}{{else}}<small>{{actorName}}</small>{{/if}}{{#if visibilityLabel}}<small>{{visibilityLabel}}</small>{{/if}}{{#if note}}<small class="ce-correction">{{note}}</small>{{/if}}</td>
             <td><button type="button" class="ce-pick{{#if exploration0.favourable}} ce-pick--favoured{{else}}{{#if exploration0.penalized}} ce-pick--penalized{{/if}}{{/if}}" data-ce-action="pick-role" data-ce-field="exploration0" data-user-id="{{id}}" aria-label="Choose exploration duty for {{name}}" {{#unless editable}}disabled{{/unless}}>
                 <span class="ce-pick-title">{{exploration0.name}} <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></span>
                 {{#unless exploration0.empty}}<span class="ce-skill-row">{{#each exploration0.skills}}<span class="ce-skill ce-skill--{{state}}" title="{{explanation}}"><span aria-hidden="true">{{prefix}}</span> {{name}}{{#if effect}} <small class="ce-effect">{{effect}}</small>{{/if}}{{#if mandatory}}<b title="Required">*</b>{{/if}}</span>{{/each}}</span>{{/unless}}
@@ -136,7 +136,7 @@
         <tbody>
         {{#each players}}
           <tr>
-            <td class="ce-player"><strong>{{name}}</strong></td>
+            <td class="ce-player"><strong>{{name}}</strong><small>{{actorName}}</small>{{#if note}}<small class="ce-correction">{{note}}</small>{{/if}}</td>
             <td><button type="button" class="ce-pick{{#if finder.favourable}} ce-pick--favoured{{else}}{{#if finder.penalized}} ce-pick--penalized{{/if}}{{/if}}" data-ce-action="pick-role" data-ce-field="finder" data-user-id="{{id}}" aria-label="Choose campsite-finding duty for {{name}}" {{#unless editable}}disabled{{/unless}}>
                 <span class="ce-pick-title">{{finder.name}} <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></span>
                 {{#unless finder.empty}}<span class="ce-skill-row">{{#each finder.skills}}<span class="ce-skill ce-skill--{{state}}" title="{{explanation}}"><span aria-hidden="true">{{prefix}}</span> {{name}}{{#if effect}} <small class="ce-effect">{{effect}}</small>{{/if}}{{#if mandatory}}<b title="Required">*</b>{{/if}}</span>{{/each}}</span>{{/unless}}
@@ -171,7 +171,7 @@
         <tbody>
         {{#each players}}
           <tr>
-            <td class="ce-player"><strong>{{name}}</strong></td>
+            <td class="ce-player"><strong>{{name}}</strong><small>{{actorName}}</small>{{#if note}}<small class="ce-correction">{{note}}</small>{{/if}}</td>
             <td><button type="button" class="ce-pick{{#if camp0.favourable}} ce-pick--favoured{{else}}{{#if camp0.penalized}} ce-pick--penalized{{/if}}{{/if}}" data-ce-action="pick-role" data-ce-field="camp0" data-user-id="{{id}}" aria-label="Choose camp duty for {{name}}" {{#unless editable}}disabled{{/unless}}>
                 <span class="ce-pick-title">{{camp0.name}} <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></span>
                 {{#unless camp0.empty}}<span class="ce-skill-row">{{#each camp0.skills}}<span class="ce-skill ce-skill--{{state}}" title="{{explanation}}"><span aria-hidden="true">{{prefix}}</span> {{name}}{{#if effect}} <small class="ce-effect">{{effect}}</small>{{/if}}{{#if mandatory}}<b title="Required">*</b>{{/if}}</span>{{/each}}</span>{{/unless}}
@@ -200,7 +200,7 @@
           <thead><tr><th>Player</th><th>Watch assignment</th><th>Perception</th></tr></thead>
           <tbody>
           {{#each players}}
-            <tr><td class="ce-player"><strong>{{name}}</strong></td>
+            <tr><td class="ce-player"><strong>{{name}}</strong><small>{{actorName}}</small>{{#if note}}<small class="ce-correction">{{note}}</small>{{/if}}</td>
             <td><select data-ce-field="watch" data-user-id="{{id}}" {{#unless editable}}disabled{{/unless}}>{{#each watch}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></td>
             <td class="ce-roll-cell"><span class="ce-skill ce-skill--{{watchSkill.state}}" title="{{watchSkill.explanation}}">{{watchSkill.prefix}} Perception{{#if watchSkill.effect}} <small class="ce-effect">{{watchSkill.effect}}</small>{{/if}}</span> {{#if canRollWatch}}<label class="ce-situational" title="Situational bonus or penalty for this roll">Bonus <input type="number" step="1" placeholder="0" aria-label="Situational bonus for watch roll" data-ce-bonus="{{../rollId}}-{{id}}-watch-0"></label>{{/if}} <button type="button" data-ce-action="roll" data-stage="watch" data-user-id="{{id}}" class="ce-roll" {{#unless canRollWatch}}disabled{{/unless}}><i class="fa-solid fa-dice-d20"></i> Roll</button>{{#if watchRolled}}<span class="ce-result">{{watchResult}}</span>{{/if}}{{#if ../gm}}{{#if watchRolled}}<button type="button" class="ce-reopen" data-ce-action="reopen" data-user-id="{{id}}" data-stage="watch" data-slot="0">Reopen</button>{{/if}}{{/if}}</td>
             </tr>

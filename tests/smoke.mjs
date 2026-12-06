@@ -737,4 +737,51 @@ assert.equal((await appRef._prepareContext()).lightingOptions.find(x=>x.selected
     await module.api.setPace(originalPace);
   }
 }
+// Missing actor: no fabricated pair or pace preview; assignment warning and
+// blocked duties even for Traveller until the user has a character.
+{
+  const actor=p2.character;
+  const originalPace=current.pace;
+  const scout=getRole("exploration","scout");
+  const traveller=getRole("exploration","traveller");
+  await module.api.resetAssignments();
+  await module.api.setPace("slow");
+  p2.character=null;
+  try {
+    assert.equal(rules.eligible(p2.id,scout,"slow"),false);
+    assert.equal(rules.eligible(p2.id,traveller,"slow"),false);
+    assert.equal(rules.pairedAdvantage(null,scout,"prc","slow"),false);
+    assert.equal(rules.defaultPreview(null,scout,"slow"),null);
+    assert.deepEqual(rules.modeFor(null,scout,"prc",false,"slow"),{advantage:false,disadvantage:false});
+    assert.equal(rules.skillBadges(null,scout,"slow")[0].prefix,"?");
+    const missing=(await appRef._prepareContext()).players.find(p=>p.id===p2.id);
+    assert.equal(missing.hasActor,false);
+    assert.match(missing.note,/User Configuration/);
+    assert.equal(missing.canRollExp0,false);
+    await send("assign",{userId:p2.id,field:"exploration0",value:"traveller"});
+    assert(!current.assignments[p2.id]?.exploration?.[0]);
+    nextRoleChoice="scout";
+    await appRef._pickRole(p2.id,"exploration0");
+    assert(!current.assignments[p2.id]?.exploration?.[0]);
+    // Assigning a valid user actor refreshes the board and restores eligibility.
+    const before=appRef.renders;
+    p2.character=actor;
+    for(const cb of callbacks.updateUser||[]) cb(p2,{character:actor.id});
+    assert(appRef.renders>before);
+    assert.equal(rules.eligible(p2.id,scout,"slow"),true);
+    assert.equal((await appRef._prepareContext()).players.find(p=>p.id===p2.id).hasActor,true);
+    // ID-valued assignment fallback.
+    game.actors.push(actor);
+    try {
+      p2.character=actor.id;
+      assert.equal(rules.eligible(p2.id,scout,"slow"),true);
+    } finally {
+      game.actors.pop();
+    }
+  } finally {
+    p2.character=actor;
+    nextRoleChoice=null;
+    await module.api.setPace(originalPace);
+  }
+}
 console.log('Camp & Exploration smoke tests passed');
