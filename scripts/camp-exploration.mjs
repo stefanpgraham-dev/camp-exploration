@@ -68,6 +68,16 @@ const PACES = [
   {id:"normal",name:"Normal",rate:"Standard",effect:"Offsets proficiency advantage: Stealth"},
   {id:"slow",name:"Slow",rate:"−25%",effect:"Grants advantage: Perception, Survival"}
 ];
+const LIGHTING = [
+  {id:"bright",name:"Bright Light",effect:"Clear visibility"},
+  {id:"dim",name:"Dim Light",effect:"Limited visibility"},
+  {id:"dark",name:"Darkness",effect:"No ordinary sight"}
+];
+const LIGHT_SOURCES = [
+  {id:"none",name:"None",effect:"No party illumination"},
+  {id:"dim",name:"Dim Light",effect:"Limited local illumination"},
+  {id:"bright",name:"Bright Light",effect:"Clear local illumination"}
+];
 // Descriptive, non-automated suggestions: roles retain one check and no rewards/penalties.
 const ROLE_GUIDANCE = {
   exploration:{
@@ -103,7 +113,7 @@ const ROLE_GUIDANCE = {
 const guidance=(stage)=>CATALOG[stage].map(r=>({...r,guidance:ROLE_GUIDANCE[stage]?.[r.id]||""}));
 const SUPPLY_SIZES = [12,10,8,6,4,0];
 const DEFAULT_STATE = {
-  rollId:"initial", dc:15, chaos:3, pace:"normal", supply:{die:8, checked:false}, npcSlots:[], excluded:[], assignments:{},
+  rollId:"initial", dc:15, chaos:3, pace:"normal", visibilityEnabled:true, lighting:"bright", lightSource:"none", supply:{die:8, checked:false}, npcSlots:[], excluded:[], assignments:{},
   history:{}, site:{scout:null,guide:null,outcome:null}
 };
 let app;
@@ -155,7 +165,34 @@ function effectiveQualification(actor, skill, pace="normal") {
   const rank=Number(actor.system?.skills?.[skill]?.value || 0);
   return rank >= 0.5 || paceEffect(skill,pace) === "advantage";
 }
-function proficiencyAdvantageTier(actor, skill, pace="normal") {
+// Abstract local visibility: any positive sense range is sufficient for the board.
+// This does not change token vision or the actor's actual sense range.
+function senseRange(actor, sense) {
+  const senses=actor?.system?.attributes?.senses;
+  const value=senses?.ranges?.[sense] ?? senses?.[sense];
+  return Number(value?.value ?? value ?? 0) || 0;
+}
+function effectiveLight(actor, visibility) {
+  if (!visibility?.visibilityEnabled) return "bright";
+  const ambient=visibility.lighting;
+  const source=visibility.lightSource;
+  const light=ambient==="bright" || source==="bright" ? "bright"
+    : ambient==="dim" || source==="dim" ? "dim" : "dark";
+  if (light==="bright" || senseRange(actor,"truesight")>0 || senseRange(actor,"blindsight")>0) return "bright";
+  if (senseRange(actor,"darkvision")>0) return light==="dim" ? "bright" : "dim";
+  return light;
+}
+function visibilityPenalty(actor, skill, visibility, finder=false) {
+  if (!visibility?.visibilityEnabled) return "";
+  const light=effectiveLight(actor,visibility);
+  const conspicuous=(visibility.lighting==="dark" && ["dim","bright"].includes(visibility.lightSource))
+    || (visibility.lighting==="dim" && visibility.lightSource==="bright");
+  if (skill==="ste" && conspicuous) return "Conspicuous party light";
+  if (light!=="bright" && (finder || ["prc","inv","nat"].includes(skill) || (skill==="sur" && light==="dark")))
+    return light==="dark" ? "Effective darkness" : "Effective dim light";
+  return "";
+}
+function proficiencyAdvantageTier(actor, skill, pace="normal", visibility=null, finder=false) {
   // 0 = normal, 1 = advantage, 2 = protected advantage from Expertise.
   // Dice always use normal advantage (never roll three dice), and the
   // actor's proficiency / Expertise modifiers remain on the character sheet.
@@ -164,6 +201,7 @@ function proficiencyAdvantageTier(actor, skill, pace="normal") {
   const effect=paceEffect(skill,pace);
   if (effect === "advantage") tier=Math.max(1,tier);
   if (effect === "disadvantage") tier=Math.max(0,tier-1);
+  if (visibilityPenalty(actor,skill,visibility,finder)) tier=Math.max(0,tier-1);
   return tier;
 }
 function roleSkillGroups(roleDef) {
@@ -172,8 +210,9 @@ function roleSkillGroups(roleDef) {
     second: roleDef?.pair || []
   };
 }
-function skillCounts(actor,skill,pace="normal",confirmedTool=false) {
-  if (SKILLS[skill]) return proficiencyAdvantageTier(actor,skill,pace)>0;
+function skillCounts(actor,skill,pace="normal",confirmedTool=false,visibility=null,finder=false) {
+  if (SKILLS[skill]) return proficiencyAdvantageTier(actor,skill,pace,visibility,finder)>0;
+  if (visibilityPenalty(actor,skill,visibility,finder)) return false;
   // Tool/map proficiencies are not consistently accessible across D&D 5e
   // versions. Let players confirm them explicitly in the check dialog.
   return !!confirmedTool && ["navigator","tools","herbalism","map"].includes(skill);
@@ -186,40 +225,48 @@ function eligible(userId,roleDef,pace="normal") {
   // Manual/unverified tools can satisfy alternative or first-listed tools.
   return first.some(skill=>!SKILLS[skill] || effectiveQualification(actor,skill,pace));
 }
-function pairedAdvantage(actor,roleDef,choice,pace="normal",confirmedTool=false) {
+function pairedAdvantage(actor,roleDef,choice,pace="normal",confirmedTool=false,visibility=null,finder=false) {
   const {first,second}=roleSkillGroups(roleDef);
   if (!first.length || !second.length) return false;
   const selectedFirst=first.includes(choice),selectedSecond=second.includes(choice);
   if (!selectedFirst && !selectedSecond) return false;
   const qualifiedFirst=(selectedFirst ? [choice] : first)
-    .some(skill=>skillCounts(actor,skill,pace,confirmedTool));
+    .some(skill=>skillCounts(actor,skill,pace,confirmedTool,visibility,finder));
   const qualifiedSecond=(selectedSecond ? [choice] : second)
-    .some(skill=>skillCounts(actor,skill,pace,confirmedTool));
+    .some(skill=>skillCounts(actor,skill,pace,confirmedTool,visibility,finder));
   // Two independent qualifying skills: one from each group.
   return qualifiedFirst && qualifiedSecond;
 }
-function modeFor(actor,roleDef,choice,overloaded,pace="normal",confirmedTool=false) {
-  const paired=pairedAdvantage(actor,roleDef,choice,pace,confirmedTool);
-  // Slow pace grants a separate advantage on Perception/Survival, even
-  // without the normal two-skill pair or any base proficiency.
+function modeFor(actor,roleDef,choice,overloaded,pace="normal",confirmedTool=false,visibility=null,finder=false) {
+  const basePair=pairedAdvantage(actor,roleDef,choice,pace,confirmedTool);
+  const paired=pairedAdvantage(actor,roleDef,choice,pace,confirmedTool,visibility,finder);
   const slow=paceEffect(choice,pace)==="advantage";
+  const penalty=visibilityPenalty(actor,choice,visibility,finder);
+  // A visibility penalty cancels ordinary advantage, or imposes disadvantage
+  // when there is none. A qualifying Expert pair can protect one tier;
+  // Expertise alone still does not grant advantage. Disadvantage never stacks.
+  if (penalty) {
+    const protectedPair=paired && proficiencyAdvantageTier(actor,choice,pace)>=2;
+    if (protectedPair) return {advantage:!overloaded,disadvantage:false};
+    return {advantage:false,disadvantage:!(basePair || slow)};
+  }
   const hasAdv=paired || slow;
   return {advantage:hasAdv && !overloaded,disadvantage:overloaded && !hasAdv};
 }
 function rollModeLabel(mode) {
   return mode.advantage ? "Advantage" : mode.disadvantage ? "Disadvantage" : "Normal";
 }
-function defaultPreview(actor,def,pace="normal",overloaded=false) {
+function defaultPreview(actor,def,pace="normal",overloaded=false,visibility=null,finder=false) {
   const check=def?.checks?.[0];
   if (!check || check==="downtime") return null;
-  const mode=modeFor(actor,def,check,overloaded,pace);
+  const mode=modeFor(actor,def,check,overloaded,pace,false,visibility,finder);
   const {first,second}=roleSkillGroups(def);
   const pair=second.length>0;
-  const firstCount=first.some(c=>skillCounts(actor,c,pace));
-  const secondCount=second.some(c=>skillCounts(actor,c,pace));
+  const firstCount=first.some(c=>skillCounts(actor,c,pace,false,visibility,finder));
+  const secondCount=second.some(c=>skillCounts(actor,c,pace,false,visibility,finder));
   const unverified=pair && [...first,...second].some(c=>!SKILLS[c]);
   return {
-    label:`${SKILLS[check] || OTHER[check] || check}: ${rollModeLabel(mode)}`,
+    label:`${SKILLS[check] || OTHER[check] || check}: ${rollModeLabel(mode)}${visibilityPenalty(actor,check,visibility,finder) ? " · Visibility" : ""}`,
     state:mode.advantage?"advantage":mode.disadvantage?"disadvantage":"normal",
     pair:pair?`Pair ${Number(firstCount)+Number(secondCount)}/2${unverified?" · verify tool at roll":""}`:""
   };
@@ -239,7 +286,7 @@ function naturalFrom(roll) {
   const kept = die.results?.find(r => r.active !== false && r.discarded !== true);
   return Number.isFinite(kept?.result) ? kept.result : null;
 }
-function skillBadges(actor, roleDef, pace="normal") {
+function skillBadges(actor, roleDef, pace="normal", visibility=null, finder=false) {
   return (roleDef?.checks || []).map(code => {
     const name = SKILLS[code] || OTHER[code] || code;
     const mandatory = roleSkillGroups(roleDef).first.includes(code);
@@ -273,22 +320,29 @@ function skillBadges(actor, roleDef, pace="normal") {
     } else if (code === "str") {
       state = "ability"; prefix = "–"; explanation = "Ability check; no skill proficiency needed";
     }
+    const penalty=visibilityPenalty(actor,code,visibility,finder);
+    if (penalty) {
+      const counts=skillCounts(actor,code,pace,false,visibility,finder);
+      effect=counts ? "VIS COUNTS" : "VIS OFFSET";
+      if (!counts) state="suppressed";
+      explanation += "; "+penalty+" — "+(counts ? "still counts toward the skill pair" : "does not count toward paired advantage")+". Proficiency bonus unchanged.";
+    }
     return {name, state, prefix, mandatory, explanation, effect};
   });
 }
-function roleDisplay(stage, key, actor, placeholder, pace="normal", overloaded=false) {
+function roleDisplay(stage, key, actor, placeholder, pace="normal", overloaded=false, visibility=null) {
   const def=role(stage,key);
-  const skills=skillBadges(actor,def,pace);
+  const skills=skillBadges(actor,def,pace,visibility,stage==="finder");
   return {
     name:def?.name || placeholder, empty:!def, skills,
     favourable:skills.some(s=>s.state==="favoured"),
     penalized:skills.some(s=>s.state==="suppressed"),
-    preview:defaultPreview(actor,def,pace,overloaded)
+    preview:defaultPreview(actor,def,pace,overloaded,visibility,stage==="finder")
   };
 }
 // Skill chips appear both in selected-role buttons and alongside every option in the picker.
-function skillBadgesHTML(actor, def, pace="normal") {
-  return skillBadges(actor, def,pace).map(({name,state,prefix,mandatory,explanation,effect}) =>
+function skillBadgesHTML(actor, def, pace="normal", visibility=null, finder=false) {
+  return skillBadges(actor, def,pace,visibility,finder).map(({name,state,prefix,mandatory,explanation,effect}) =>
     `<span class="ce-skill ce-skill--${state}" title="${foundry.utils.escapeHTML(explanation)}${mandatory ? " · Required" : ""}"><span aria-hidden="true">${prefix}</span> ${foundry.utils.escapeHTML(name)}${effect ? ` <small class="ce-effect">${effect}</small>` : ""}${mandatory ? "<b aria-label=\"Required\">*</b>" : ""}</span>`
   ).join("");
 }
@@ -344,7 +398,7 @@ function mutate(action, payload) {
     const npc = state.npcSlots.find(entry => entry.id === uid);
     const actor = actorFor(uid, state);
     if (npc && !payload.fromGM) return;
-    const gmOnly = ["participate","reopen","keep","addNpc","removeNpc","dc","chaos","pace","newRolls","resetAssignments","supply","resupply","reset"].includes(action);
+    const gmOnly = ["participate","reopen","keep","addNpc","removeNpc","dc","chaos","pace","lighting","lightSource","visibilityEnabled","newRolls","resetAssignments","supply","resupply","reset"].includes(action);
     // Non-GM players are shown controls for their own rows only. Requests are checked
     // for known users and valid values; no client can directly modify world settings.
     if (gmOnly && !payload.fromGM) return;
@@ -426,7 +480,7 @@ function mutate(action, payload) {
           else if (old[slot] !== selected[slot]) entry.review = "Duty changed";
           else if (!!old[1] !== !!selected[1] && !entry.skipped) {
             const def = role(stage,selected[slot]);
-            const projected = entry.check && modeFor(actor,def,entry.check,!!selected[1],state.pace,entry.toolProficient);
+            const projected = entry.check && modeFor(actor,def,entry.check,!!selected[1],state.pace,entry.toolProficient,state,stage==="finder");
             if (!projected || rollModeLabel(projected) !== entry.mode) entry.review ||= "Second duty changed";
           }
         }
@@ -476,6 +530,13 @@ function mutate(action, payload) {
       if (!PACES.some(p => p.id === pace)) return;
       // A changed pace affects subsequent checks, never rerolls already completed.
       state.pace=pace;
+    } else if (action === "lighting" || action === "lightSource") {
+      const options=action==="lighting" ? LIGHTING : LIGHT_SOURCES;
+      if (!options.some(option=>option.id===payload.value)) return;
+      state[action]=payload.value;
+    } else if (action === "visibilityEnabled") {
+      if (typeof payload.value!=="boolean") return;
+      state.visibilityEnabled=payload.value;
     } else if (["newRolls", "resetAssignments", "reset"].includes(action)) {
       state.rollId = foundry.utils.randomID();
       state.history = {};
@@ -483,7 +544,7 @@ function mutate(action, payload) {
       state.supply.checked = false;
       delete state.supply.beforeCheck;
       if (action !== "newRolls") state.assignments = {};
-      if (action === "reset") state.pace = "normal";
+      if (action === "reset") { state.pace="normal"; state.lighting="bright"; state.lightSource="none"; }
     } else if (action === "resupply") {
       const die=Number(payload.value);
       if (![8,10,12].includes(die)) return;
@@ -590,7 +651,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       const hist=(stage,slot)=>state.history[`${stage}:${user.id}:${slot}`];
       const choices=(stage,idx)=>roleDisplay(stage,a[stage]?.[idx] || "",actor,
         idx ? "— No second duty —" : "— Choose a role —",state.pace,
-        (a[stage]||[]).filter(Boolean).length > 1);
+        (a[stage]||[]).filter(Boolean).length > 1,state);
       const rolled0=hist("exploration",0),rolled1=hist("exploration",1),rolledC0=hist("camp",0),rolledC1=hist("camp",1);
       const blocked = (stage,key) => !!key && !eligible(user.id,role(stage,key),state.pace);
       const expBlocked0=blocked("exploration",a.exploration?.[0]), expBlocked1=blocked("exploration",a.exploration?.[1]);
@@ -601,7 +662,8 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
         expReview0:rolled0?.review,expReview1:rolled1?.review,campReview0:rolledC0?.review,campReview1:rolledC1?.review,
         fullRest:a.camp?.[0]==="fullrest",
         id:user.id,name:user.name,isNpc:!!user.isNpc,active:user.active,actorName:actor?.name || "No assigned character",
-        editable,hasActor:!!actor,watchSkill:skillBadges(actor,{checks:["prc"]},state.pace)[0],
+        editable,hasActor:!!actor,watchSkill:skillBadges(actor,{checks:["prc"]},state.pace,state)[0],
+        visibilityLabel:state.visibilityEnabled && actor ? `${LIGHTING.find(v=>v.id===effectiveLight(actor,state))?.name || "Bright Light"}${senseRange(actor,"darkvision")>0 ? ` · Darkvision ${senseRange(actor,"darkvision")}` : ""}` : "",
         canPickExploration1:editable && !!a.exploration?.[0],
         canPickCamp1:editable && !!a.camp?.[0] && a.camp[0]!=="fullrest",
         exploration0:choices("exploration",0),exploration1:choices("exploration",1),
@@ -616,7 +678,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
         campResult0:rolledC0?.skipped?"N/A":rolledC0?.total,
         campResult1:rolledC1?.skipped?"N/A":rolledC1?.total,
         expRolled0:!!rolled0,expRolled1:!!rolled1,campRolled0:!!rolledC0,campRolled1:!!rolledC1,
-        finder:roleDisplay("finder",a.finder || "",actor,"— Not finding —",state.pace),
+        finder:roleDisplay("finder",a.finder || "",actor,"— Not finding —",state.pace,false,state),
         watch:selectSimple(WATCHES,a.watch||""),
         finderSelected:!!a.finder,
         finderRolled:!!(a.finder && state.site[a.finder]),
@@ -646,6 +708,8 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       roster,missingFinder,...progressByStage,canReopenSupply:state.supply.checked && state.supply.beforeCheck != null,
       ...context, rollId:state.rollId, dc:state.dc,chaos:state.chaos,players,explorers,explorerCount:explorers.length,gm:game.user.isGM,
       pace:state.pace,paceOptions:PACES.map(p=>({...p,selected:state.pace===p.id})),
+       visibilityEnabled:state.visibilityEnabled, lightingOptions:LIGHTING.map(o=>({...o,selected:state.lighting===o.id})),
+       lightSourceOptions:LIGHT_SOURCES.map(o=>({...o,selected:state.lightSource===o.id})),
       dcOptions:DC_LABELS.map(dc=>({...dc,selected:state.dc===dc.value})),
       supplyDie:state.supply.die,supplyExhausted:!state.supply.die,
       supplyRolled:state.supply.checked,
@@ -686,7 +750,8 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       const target=event.currentTarget;
       const field=target.dataset.ceField;
       if (field === "participating") send("participate",{userId:target.dataset.userId,included:target.checked});
-      else if (field === "dc" || field === "chaos" || field === "pace") send(field,{value:target.value});
+      else if (field === "visibilityEnabled") send(field,{value:target.checked});
+       else if (["dc","chaos","pace","lighting","lightSource"].includes(field)) send(field,{value:target.value});
       else if (field === "resupply") send("resupply",{value:target.value});
       else send("assign",{userId:target.dataset.userId,field,value:target.value});
     }));
@@ -756,17 +821,17 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       const duplicate=!!def.id && !!match && a[stage]?.[1-Number(match[2])]===def.id;
       const secondFullRest=!!match && match[1] === "camp" && match[2] === "1" && def.id === "fullrest";
       const blocked=!!def.id && (conflicting || duplicate || !allowed || secondFullRest);
-      const badges=skillBadges(actor,def,state.pace);
+      const badges=skillBadges(actor,def,state.pace,state,stage==="finder");
       const highlight=badges.some(b=>b.state==="favoured") ? " ce-role-favoured"
         : badges.some(b=>b.state==="suppressed") ? " ce-role-penalized" : "";
       const reason=conflicting ? "Already assigned" : duplicate ? "Already selected" : !allowed ? "Required skill proficiency missing" : secondFullRest ? "Not a second duty" : "";
       const proposed = match ? dutySlots(a[stage],Number(match[2]),def.id) : [];
-      const preview = defaultPreview(actor,def,state.pace,proposed.filter(Boolean).length>1);
+      const preview = defaultPreview(actor,def,state.pace,proposed.filter(Boolean).length>1,state,stage==="finder");
       const row = `<label class="ce-role-option${blocked ? " ce-role-unavailable" : ""}${highlight}">
         <input type="radio" name="role" value="${def.id}" ${def.id === selected ? "checked" : ""} ${blocked ? "disabled" : ""}/>
         <span class="ce-role-option-body"><span class="ce-role-option-head"><strong>${foundry.utils.escapeHTML(def.name)}</strong>${reason ? `<em>${reason}</em>` : ""}</span>
         ${def.note ? `<span class="ce-role-note">${foundry.utils.escapeHTML(def.note)}</span>` : ""}
-        <span class="ce-skill-row">${skillBadgesHTML(actor,def,state.pace)}</span>
+        <span class="ce-skill-row">${skillBadgesHTML(actor,def,state.pace,state,stage==="finder")}</span>
         ${preview ? `<small class="ce-role-preview">${foundry.utils.escapeHTML(preview.label)}${preview.pair ? ` · ${foundry.utils.escapeHTML(preview.pair)}` : ""}</small>` : ""}</span>
       </label>`;
       if (!blocked) return row;
@@ -850,7 +915,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
     if (checks.length > 1) {
       const optionsHtml=checks.map(c=>{
         const label=SKILLS[c] || OTHER[c] || c;
-        const mode=c==="na" ? null : modeFor(actor,roleDef,c,overloaded,state.pace);
+        const mode=c==="na" ? null : modeFor(actor,roleDef,c,overloaded,state.pace,false,state,stage==="finder");
         return `<option value="${c}">${foundry.utils.escapeHTML(label)}${mode ? ` — ${rollModeLabel(mode)}` : ""}</option>`;
       }).join("");
       const {first,second}=roleSkillGroups(roleDef);
@@ -859,7 +924,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
         ? '<div class="form-group"><label><input type="checkbox" name="toolProficient" value="true"> Confirm proficiency with the relevant tools or map</label><small>Tick only if proficient; tool proficiency is not verified automatically.</small></div>'
         : "";
       const choice=await DialogV2.input({window:{title:`${roleDef.name} — choose check`},
-        content:`<p>${foundry.utils.escapeHTML(roleDef.note || "")}</p><div class="form-group"><label>Roll using</label><select name="choice">${optionsHtml}</select></div>${toolOption}`,ok:{label:"Continue"}});
+        content:`<p>${foundry.utils.escapeHTML(roleDef.note || "")}</p>${state.visibilityEnabled ? `<p>Effective visibility: ${LIGHTING.find(o=>o.id===effectiveLight(actor,state))?.name}. ${foundry.utils.escapeHTML(visibilityPenalty(actor,"ste",state)||"")}</p>` : ""}<div class="form-group"><label>Roll using</label><select name="choice">${optionsHtml}</select></div>${toolOption}`,ok:{label:"Continue"}});
       if (!choice?.choice) return;
       check=choice.choice;
       manualToolProficient=choice.toolProficient===true || choice.toolProficient==="true" || choice.toolProficient==="on";
@@ -870,7 +935,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       await send("recordRoll",{userId,stage,slot,role:key,rollId,na:true});
       return;
     }
-    const mode=modeFor(actor,roleDef,check,overloaded,state.pace,manualToolProficient);
+    const mode=modeFor(actor,roleDef,check,overloaded,state.pace,manualToolProficient,state,stage==="finder");
     // Role advantage requires the mandatory skill and a qualifying paired
     // skill; the pace can suppress the second skill even if proficient.
     const config = {options:mode};
@@ -914,6 +979,7 @@ Hooks.once("ready",()=>{
       if (["assign","recordRoll"].includes(data.action)) mutate(data.action,{...data.payload,fromGM:false});
     }
   });
+  Hooks.on("updateActor",()=>app?.render());
   Hooks.on("updateSetting",(setting)=>{
     if(setting.key===`${ID}.state`)app?.render();
     if(setting.key===`${ID}.openRequest` && !game.user.isGM)openBoard();
@@ -926,6 +992,9 @@ Hooks.once("ready",()=>{
     // Compatibility for existing world macros.
     resetDay:()=>game.user.isGM ? mutate("resetAssignments",{fromGM:true}) : notifyProblem("GM only."),
     setPace:(pace)=>game.user.isGM ? mutate("pace",{fromGM:true,value:pace}) : notifyProblem("GM only."),
+    setLighting:(value)=>game.user.isGM ? mutate("lighting",{fromGM:true,value}) : notifyProblem("GM only."),
+    setLightSource:(value)=>game.user.isGM ? mutate("lightSource",{fromGM:true,value}) : notifyProblem("GM only."),
+    setVisibilityEnabled:(value)=>game.user.isGM ? mutate("visibilityEnabled",{fromGM:true,value}) : notifyProblem("GM only."),
     nextDay:()=>game.user.isGM ? mutate("newRolls",{fromGM:true}) : notifyProblem("GM only.")
   };
   // Persistent button beside the chat entry for both GMs and players.
@@ -963,4 +1032,4 @@ function addLauncher(html) {
 }
 
 // Export pure role-rule helpers for regression tests and future maintenance.
-export {CATALOG,roleSkillGroups,modeFor,pairedAdvantage,defaultPreview,skillBadges,eligible};
+export {CATALOG,roleSkillGroups,modeFor,pairedAdvantage,defaultPreview,skillBadges,eligible,effectiveLight,visibilityPenalty};
