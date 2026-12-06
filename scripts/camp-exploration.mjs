@@ -143,8 +143,18 @@ function actorFor(userId, state) {
   const slot = (state ?? safeState()).npcSlots.find(entry => entry.id === userId);
   return slot ? game.actors.get(slot.actorId) ?? null : null;
 }
-function prof(actor, skill) {
-  return !!actor && !!SKILLS[skill] && Number(actor.system?.skills?.[skill]?.value || 0) >= 1;
+// Derived proficiency includes Jack of All Trades and effects that modify
+// skill proficiency without changing .value. Fall back for older actor data.
+function skillRank(actor, skill) {
+  if (!SKILLS[skill]) return 0;
+  const data=actor?.system?.skills?.[skill];
+  if (!data) return 0;
+  const derived=data.prof?.multiplier;
+  if (derived != null && derived !== "" && Number.isFinite(Number(derived)))
+    return Math.max(0,Number(derived));
+  const stored=Number(data.value ?? 0);
+  const rank=Number.isFinite(stored) ? Math.max(0,stored) : 0;
+  return rank<0.5 && actor.flags?.dnd5e?.jackOfAllTrades ? 0.5 : rank;
 }
 function role(stage, key) { return CATALOG[stage]?.find(r => r.id === key); }
 function assignment(state, uid) {
@@ -162,7 +172,7 @@ function paceEffect(skill, pace="normal") {
 }
 function effectiveQualification(actor, skill, pace="normal") {
   if (!actor || !SKILLS[skill]) return false;
-  const rank=Number(actor.system?.skills?.[skill]?.value || 0);
+  const rank=skillRank(actor,skill);
   return rank >= 0.5 || paceEffect(skill,pace) === "advantage";
 }
 // Abstract local visibility: any positive sense range is sufficient for the board.
@@ -196,7 +206,7 @@ function proficiencyAdvantageTier(actor, skill, pace="normal", visibility=null, 
   // 0 = normal, 1 = advantage, 2 = protected advantage from Expertise.
   // Dice always use normal advantage (never roll three dice), and the
   // actor's proficiency / Expertise modifiers remain on the character sheet.
-  const rank=SKILLS[skill] ? Number(actor?.system?.skills?.[skill]?.value || 0) : 0;
+  const rank=skillRank(actor,skill);
   let tier=rank >= 2 ? 2 : rank >= 1 ? 1 : 0;
   const effect=paceEffect(skill,pace);
   if (effect === "advantage") tier=Math.max(1,tier);
@@ -217,7 +227,10 @@ function skillCounts(actor,skill,pace="normal",confirmedTool=false,visibility=nu
   // versions. Let players confirm them explicitly in the check dialog.
   return !!confirmedTool && ["navigator","tools","herbalism","map"].includes(skill);
 }
+// Eligibility is independent of paired advantage and visibility. Only one
+// first-group skill is required; complementary skills are not required.
 function eligible(userId,roleDef,pace="normal") {
+  if (!roleDef) return false;
   const {first}=roleSkillGroups(roleDef);
   if (!first.length) return true;
   const actor=actorFor(userId);
@@ -293,7 +306,7 @@ function skillBadges(actor, roleDef, pace="normal", visibility=null, finder=fals
     let state = "unknown", prefix = "?", explanation = "Check character sheet";
     let effect = "";
     if (SKILLS[code] && actor) {
-      const rank = Number(actor.system?.skills?.[code]?.value || 0);
+      const rank = skillRank(actor,code);
       const training = rank >= 2 ? "Expertise" : rank >= 1 ? "Proficient" : rank > 0 ? "Half proficient" : "Untrained";
       if (rank >= 2) { state = "expertise"; prefix = "★"; }
       else if (rank >= 1) { state = "proficient"; prefix = "✓"; }
@@ -315,7 +328,7 @@ function skillBadges(actor, roleDef, pace="normal", visibility=null, finder=fals
             : rank >= 0.5 ? "Half proficiency meets the role requirement. It contributes no advantage."
             : "Untrained; the pace penalty does not impose disadvantage by itself.";
       } else {
-        explanation = `${training}; ${rank >= 1 ? "counts toward a two-skill requirement, but does not grant advantage alone" : "does not count toward the skill pair"}.`;
+        explanation = `${training}; ${rank >= 1 ? "counts toward a two-skill requirement, but does not grant advantage alone" : rank >= 0.5 ? "qualifies for role selection, but does not count toward paired advantage" : "does not count toward the skill pair"}.`;
       }
     } else if (code === "str") {
       state = "ability"; prefix = "–"; explanation = "Ability check; no skill proficiency needed";
@@ -824,7 +837,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       const badges=skillBadges(actor,def,state.pace,state,stage==="finder");
       const highlight=badges.some(b=>b.state==="favoured") ? " ce-role-favoured"
         : badges.some(b=>b.state==="suppressed") ? " ce-role-penalized" : "";
-      const reason=conflicting ? "Already assigned" : duplicate ? "Already selected" : !allowed ? "Required skill proficiency missing" : secondFullRest ? "Not a second duty" : "";
+      const reason=conflicting ? "Already assigned" : duplicate ? "Already selected" : !allowed ? "First-group skill needs at least half proficiency" : secondFullRest ? "Not a second duty" : "";
       const proposed = match ? dutySlots(a[stage],Number(match[2]),def.id) : [];
       const preview = defaultPreview(actor,def,state.pace,proposed.filter(Boolean).length>1,state,stage==="finder");
       const row = `<label class="ce-role-option${blocked ? " ce-role-unavailable" : ""}${highlight}">
@@ -843,13 +856,13 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
         <p class="ce-role-intro">Skills for <strong>${foundry.utils.escapeHTML(actor?.name || "an unassigned character")}</strong> · <strong>${foundry.utils.escapeHTML(state.pace.toUpperCase())}</strong> pace.</p>
         <details class="ce-picker-help"><summary>Skill badges and advantage rules</summary>
         <div class="ce-role-legend" aria-label="Skill suitability legend">
-          <span class="ce-skill ce-skill--partial">½ Role eligibility only</span>
+          <span class="ce-skill ce-skill--partial">½ Role eligible · no paired ADV</span>
           <span class="ce-skill ce-skill--proficient">✓ Qualifies</span>
           <span class="ce-skill ce-skill--suppressed">✓ OFFSET · does not count</span>
           <span class="ce-skill ce-skill--expertise">★ COUNTS · Expertise</span>
           <span class="ce-skill ce-skill--favoured">▲ PACE ADV · Slow</span>
         </div>
-        <p class="ce-role-help">* Required skill. Paired-role advantage needs the mandatory skill AND one complementary qualifying skill. The displayed default check preview is updated for the selected pace. Proficiency bonuses remain unchanged; a second duty is a separate penalty.</p>
+        <p class="ce-role-help">* First-group skill: one marked skill at half proficiency or better permits selection (or an eligible pace/manual alternative). Complementary skills are optional and only needed for paired advantage. Pace and visibility may offset advantage but do not remove proficiency. A second duty is a separate penalty.</p>
         </details>
         <div class="ce-role-choices">${rows}${unavailable.length ? `<details><summary>Show unavailable (${unavailable.length})</summary>${unavailable.join("")}</details>` : ""}</div>
       </div>`,
@@ -925,7 +938,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
         : "";
       const choice=await DialogV2.input({window:{title:`${roleDef.name} — choose check`},
         content:`<p>${foundry.utils.escapeHTML(roleDef.note || "")}</p>${state.visibilityEnabled ? `<p>Effective visibility: ${LIGHTING.find(o=>o.id===effectiveLight(actor,state))?.name}. ${foundry.utils.escapeHTML(visibilityPenalty(actor,"ste",state)||"")}</p>` : ""}<div class="form-group"><label>Roll using</label><select name="choice">${optionsHtml}</select></div>${toolOption}`,ok:{label:"Continue"}});
-      if (!choice?.choice) return;
+      if (!choice?.choice || !checks.includes(choice.choice)) return;
       check=choice.choice;
       manualToolProficient=choice.toolProficient===true || choice.toolProficient==="true" || choice.toolProficient==="on";
     }
@@ -1032,4 +1045,4 @@ function addLauncher(html) {
 }
 
 // Export pure role-rule helpers for regression tests and future maintenance.
-export {CATALOG,roleSkillGroups,modeFor,pairedAdvantage,defaultPreview,skillBadges,eligible,effectiveLight,visibilityPenalty};
+export {CATALOG,roleSkillGroups,modeFor,pairedAdvantage,defaultPreview,skillBadges,eligible,effectiveLight,visibilityPenalty,skillRank};

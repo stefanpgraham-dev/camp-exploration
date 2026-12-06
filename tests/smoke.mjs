@@ -657,4 +657,84 @@ assert.deepEqual(current.history,historyBeforeVisibility);
 await module.api.setVisibilityEnabled(true);
 assert.equal((await appRef._prepareContext()).lightingOptions.find(x=>x.selected).id,"dark");
 }
+// Exhaustive eligibility audit: all catalogue roles, first-group training
+// alone, real derived half proficiency, derived full proficiency, and NPCs.
+{
+  const savedActor=p2.character;
+  const savedNpcSkills=structuredClone(npcActor.system.skills);
+  const originalPace=current.pace;
+  const allSkills=["acr","ani","arc","ath","dec","his","ins","itm","inv","med","nat","prc","per","prf","rel","slt","ste","sur"];
+  try {
+    const bard=makeActor("Bard",Object.fromEntries(allSkills.map(k=>[k,0])));
+    for (const skill of Object.values(bard.system.skills)) skill.prof={multiplier:0.5};
+    p2.character=bard;
+    for (const [stage,defs] of Object.entries(rules.CATALOG)) {
+      for (const def of defs) {
+        for (const pace of ["normal","fast"]) {
+          assert(rules.eligible(p2.id,def,pace),stage+" "+def.id+" derived half eligibility "+pace);
+          for (const check of def.checks) {
+            assert.equal(rules.pairedAdvantage(bard,def,check,pace,false),false,stage+" "+def.id+" half cannot supply a pair");
+          }
+        }
+        for (const skill of rules.roleSkillGroups(def).first) {
+          if (!allSkills.includes(skill)) continue;
+          for (const rank of [0.5,1,2]) {
+            const primaryOnly=makeActor("PrimaryOnly",Object.fromEntries(allSkills.map(k=>[k,0])));
+            primaryOnly.system.skills[skill].prof={multiplier:rank};
+            p2.character=primaryOnly;
+            assert(rules.eligible(p2.id,def,"normal"),stage+" "+def.id+" first group alone "+skill+" "+rank);
+            assert.equal(rules.pairedAdvantage(primaryOnly,def,skill,"normal",false),false);
+          }
+        }
+        p2.character=bard;
+      }
+    }
+    assert.equal(rules.skillBadges(bard,getRole("exploration","scout"),"normal")[0].prefix,"½");
+    const derived=bard.system.skills;
+    derived.prc.prof.multiplier=1;
+    derived.sur.prof.multiplier=0.5;
+    assert.equal(rules.pairedAdvantage(bard,getRole("exploration","scout"),"prc","normal"),false);
+    derived.sur.prof.multiplier=1;
+    assert.equal(rules.pairedAdvantage(bard,getRole("exploration","scout"),"prc","normal"),true);
+    derived.prc.prof.multiplier=2;
+    assert.equal(rules.skillRank(bard,"prc"),2);
+    assert.equal(rules.skillRank({system:{skills:{prc:{value:0}}},flags:{dnd5e:{jackOfAllTrades:true}}},"prc"),0.5);
+    assert.equal(rules.skillRank({system:{skills:{prc:{value:1,prof:{multiplier:0}}}}},"prc"),0);
+    npcActor.system.skills.prc={value:0,prof:{multiplier:0.5}};
+    assert(rules.eligible(current.npcSlots[0].id,getRole("exploration","scout"),"normal"));
+    assert.equal(rules.skillBadges(npcActor,getRole("exploration","scout"),"normal")[0].prefix,"½");
+    for (const skill of Object.values(derived)) skill.prof.multiplier=0.5;
+    await module.api.resetAssignments();
+    await module.api.setPace("normal");
+    await module.api.setLighting("bright");
+    await module.api.setLightSource("none");
+    await send("assign",{userId:p2.id,field:"exploration0",value:"scout"});
+    await send("assign",{userId:p2.id,field:"camp0",value:"perimeter"});
+    await send("assign",{userId:p2.id,field:"finder",value:"guide"});
+    await send("assign",{userId:p1.id,field:"finder",value:"scout"});
+    let bardContext=await appRef._prepareContext();
+    const bardRow=bardContext.players.find(p=>p.id===p2.id);
+    assert(bardRow.canRollExp0 && bardRow.canRollCamp0 && bardRow.canRollFinder);
+    nextCheckChoice="prc";
+    await appRef._roll(p2.id,"exploration",0);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.equal(rollCalls.at(-1).options.advantage,false);
+    assert(current.history["exploration:p2:0"]);
+    nextCheckChoice="prc";
+    await appRef._roll(p2.id,"camp",0);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.equal(rollCalls.at(-1).options.advantage,false);
+    assert(current.history["camp:p2:0"]);
+    nextCheckChoice="nat";
+    await appRef._roll(p2.id,"finder",0);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.equal(rollCalls.at(-1).options.advantage,false);
+    assert(current.site.guide);
+    nextCheckChoice=null;
+  } finally {
+    p2.character=savedActor;
+    npcActor.system.skills=savedNpcSkills;
+    await module.api.setPace(originalPace);
+  }
+}
 console.log('Camp & Exploration smoke tests passed');
