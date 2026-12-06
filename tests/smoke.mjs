@@ -615,6 +615,7 @@ const countBefore=rollCalls.length;
 await appRef._roll(p2.id,"exploration",0);
 assert.equal(rollCalls.length,countBefore);
 // Visibility rules: derived senses, default compatibility, pace and pair cancellation.
+{
 const dark={visibilityEnabled:true,lighting:"dark",lightSource:"none"};
 const dim={...dark,lighting:"dim"};
 const bright={...dark,lighting:"bright"};
@@ -655,4 +656,5 @@ assert.equal((await appRef._prepareContext()).visibilityEnabled,false);
 assert.deepEqual(current.history,historyBeforeVisibility);
 await module.api.setVisibilityEnabled(true);
 assert.equal((await appRef._prepareContext()).lightingOptions.find(x=>x.selected).id,"dark");
+}
 console.log('Camp & Exploration smoke tests passed');
