@@ -420,7 +420,7 @@ function mutate(action, payload) {
     const npc = state.npcSlots.find(entry => entry.id === uid);
     const actor = actorFor(uid, state);
     if (npc && !payload.fromGM) return;
-    const gmOnly = ["participate","reopen","keep","addNpc","removeNpc","dc","chaos","pace","lighting","lightSource","visibilityEnabled","newRolls","resetAssignments","supply","resupply","reset"].includes(action);
+    const gmOnly = ["participate","reopen","keep","addNpc","removeNpc","dc","chaos","pace","lighting","lightSource","visibilityEnabled","newRolls","resetAssignments","supply","resupply","supplyDown","supplyUp","reset"].includes(action);
     // Non-GM players are shown controls for their own rows only. Requests are checked
     // for known users and valid values; no client can directly modify world settings.
     if (gmOnly && !payload.fromGM) return;
@@ -570,6 +570,14 @@ function mutate(action, payload) {
       delete state.supply.beforeCheck;
       if (action !== "newRolls") state.assignments = {};
       if (action === "reset") { state.pace="normal"; state.lighting="bright"; state.lightSource="none"; }
+    } else if (action === "supplyDown" || action === "supplyUp") {
+      const index=SUPPLY_SIZES.indexOf(state.supply.die);
+      if (index < 0) return;
+      const next=SUPPLY_SIZES[index+(action === "supplyDown" ? 1 : -1)];
+      if (next === undefined) return;
+      state.supply.die=next;
+      // A world event must not be undone by reopening an older roll.
+      delete state.supply.beforeCheck;
     } else if (action === "resupply") {
       const die=Number(payload.value);
       if (![8,10,12].includes(die)) return;
@@ -738,6 +746,8 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
       dcOptions:DC_LABELS.map(dc=>({...dc,selected:state.dc===dc.value})),
       supplyDie:state.supply.die,supplyExhausted:!state.supply.die,
       supplyRolled:state.supply.checked,
+       canDecreaseSupply:game.user.isGM&&SUPPLY_SIZES.indexOf(state.supply.die)>=0&&state.supply.die!==0,
+       canIncreaseSupply:game.user.isGM&&SUPPLY_SIZES.indexOf(state.supply.die)>0,
       supplyOptions:[12,10,8].map(d=>({value:d,label:`d${d}`,selected:state.supply.die===d})),
       canRollSupply:game.user.isGM&&!state.supply.checked&&!!state.supply.die,
       finderCount:finders,findersReady:finders===2,siteOutcome:outcome,
@@ -801,7 +811,7 @@ class CampBoard extends HandlebarsApplicationMixin(ApplicationV2) {
        else if (action === "pick-role") await this._pickRole(target.dataset.userId,target.dataset.ceField);
       else if (action === "roll") await this._roll(target.dataset.userId,target.dataset.stage,Number(target.dataset.slot||0),situational);
       else if (action === "rest") await this._restParty();
-      else if (["supply","newRolls","resetAssignments","reset"].includes(action)) {
+      else if (["supply","supplyDown","supplyUp","newRolls","resetAssignments","reset"].includes(action)) {
         if (!game.user.isGM) return;
         if (["resetAssignments","newRolls","reset"].includes(action)) {
           const question = action === "resetAssignments"
@@ -1020,6 +1030,7 @@ Hooks.once("ready",()=>{
     newRolls:()=>game.user.isGM ? mutate("newRolls",{fromGM:true}) : notifyProblem("GM only."),
     // Compatibility for existing world macros.
     resetDay:()=>game.user.isGM ? mutate("resetAssignments",{fromGM:true}) : notifyProblem("GM only."),
+    adjustSupply:(direction)=>game.user.isGM&&["up","down"].includes(direction) ? mutate(direction==="up"?"supplyUp":"supplyDown",{fromGM:true}) : notifyProblem("GM only; use up or down."),
     setPace:(pace)=>game.user.isGM ? mutate("pace",{fromGM:true,value:pace}) : notifyProblem("GM only."),
     setLighting:(value)=>game.user.isGM ? mutate("lighting",{fromGM:true,value}) : notifyProblem("GM only."),
     setLightSource:(value)=>game.user.isGM ? mutate("lightSource",{fromGM:true,value}) : notifyProblem("GM only."),

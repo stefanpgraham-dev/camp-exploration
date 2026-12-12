@@ -212,7 +212,11 @@
     </section>
     <section class="ce-panel">
       <div class="ce-section-heading"><h2><i class="fa-solid fa-box-open"></i> Supply die</h2><p>New Rolls reopens this check. On a modified total of 2 or lower, step the die down one size.</p></div>
-      <div class="ce-supply-die">{{#if supplyExhausted}}Depleted{{else}}d{{supplyDie}}{{/if}}</div>
+      <div class="ce-supply-stepper">
+        {{#if gm}}<button type="button" class="ce-supply-step" data-ce-action="supplyDown" aria-label="Decrease supply die one step" title="Decrease supplies one die size" {{#unless canDecreaseSupply}}disabled{{/unless}}>−</button>{{/if}}
+        <div class="ce-supply-die">{{#if supplyExhausted}}Depleted{{else}}d{{supplyDie}}{{/if}}</div>
+        {{#if gm}}<button type="button" class="ce-supply-step" data-ce-action="supplyUp" aria-label="Increase supply die one step" title="Increase supplies one die size" {{#unless canIncreaseSupply}}disabled{{/unless}}>+</button>{{/if}}
+      </div>
       <p class="ce-footnote">Resupply to d8: party supplies &middot; d10: pack animals/mounts &middot; d12: wagons/mounts. Dice step down d12 → d10 → d8 → d6 → d4 → depleted.</p>
       {{#if gm}}
         <div class="ce-supply-actions">
@@ -223,7 +227,7 @@
       {{else}}
         <p class="ce-hint">The GM manages the supply die.</p>
       {{/if}}
-      {{#if supplyRolled}}<p class="ce-hint">Supply check complete.</p>{{#if gm}}{{#if canReopenSupply}}<button type="button" data-ce-action="reopen" data-stage="supply">Reopen supply roll</button>{{else}}<small>Pre-update supply roll. Previous die size unavailable.</small>{{/if}}{{/if}}{{/if}}
+      {{#if supplyRolled}}<p class="ce-hint">Supply check complete.</p>{{#if gm}}{{#if canReopenSupply}}<button type="button" data-ce-action="reopen" data-stage="supply">Reopen supply roll</button>{{else}}<small>Previous die size unavailable (legacy roll or manual adjustment). New Rolls reopens this check.</small>{{/if}}{{/if}}{{/if}}
     </section>
   </div>
   </div>

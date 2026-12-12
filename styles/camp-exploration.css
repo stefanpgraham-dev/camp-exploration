@@ -63,7 +63,10 @@
 .camp-exploration .ce-lower-grid {display:grid;grid-template-columns:minmax(0,1.45fr) minmax(275px,1fr);gap:14px;}
 .camp-exploration .ce-watch-summary {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:11px;font-size:11px;}
 .camp-exploration .ce-watch-summary p {background:var(--ce-panel-alt);padding:7px;border-radius:4px;}
-.camp-exploration .ce-supply-die {font-size:44px;font-weight:800;text-align:center;color:var(--ce-heading);margin:6px auto; font-family:Georgia,serif;}
+.camp-exploration .ce-supply-stepper {display:flex;align-items:center;justify-content:center;gap:12px;margin:6px auto;}
+.camp-exploration .ce-supply-die {font-size:44px;font-weight:800;text-align:center;color:var(--ce-heading);margin:0;min-width:0;font-family:Georgia,serif;}
+.camp-exploration .ce-supply-stepper .ce-supply-step {display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;padding:0;font-size:23px;font-weight:700;line-height:1;}
+.camp-exploration .ce-supply-step:disabled {opacity:.4;cursor:not-allowed;}
 .camp-exploration .ce-supply-actions {display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:13px;}
 .camp-exploration .ce-supply-actions label {display:flex;align-items:center;gap:8px;font-size:12px;}
 .camp-exploration .ce-supply-actions select {min-width:65px;width:auto;}

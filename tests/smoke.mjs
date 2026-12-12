@@ -605,6 +605,56 @@ assert.equal(current.supply.die,6);
 await correct("reopen","supply");
 assert.equal(current.supply.die,8);
 assert.equal(current.supply.checked,false);
+// GM world-event adjustments are bounded and independent of rolls.
+assert(template.includes('data-ce-action="supplyDown"')&&template.includes('data-ce-action="supplyUp"'));
+assert.equal((await appRef._prepareContext()).canDecreaseSupply,true);
+assert.equal((await appRef._prepareContext()).canIncreaseSupply,true);
+const adjustmentChatCount=chat.length;
+await clickWithBonus({ceAction:"supplyDown"},0);
+assert.equal(current.supply.die,6);
+assert.equal(current.supply.checked,false);
+await clickWithBonus({ceAction:"supplyUp"},0);
+assert.equal(current.supply.die,8);
+assert.equal(chat.length,adjustmentChatCount);
+for(const die of [10,12,12]){
+  await module.api.adjustSupply("up");
+  assert.equal(current.supply.die,die);
+}
+assert.equal((await appRef._prepareContext()).canIncreaseSupply,false);
+for(const die of [10,8,6,4,0,0]){
+  await module.api.adjustSupply("down");
+  assert.equal(current.supply.die,die);
+}
+assert.equal((await appRef._prepareContext()).canDecreaseSupply,false);
+assert.equal((await appRef._prepareContext()).canRollSupply,false);
+await module.api.adjustSupply("up");
+assert.equal(current.supply.die,4);
+assert.equal((await appRef._prepareContext()).canRollSupply,true);
+await gmField("resupply",null,"8");
+await clickWithBonus({ceAction:"supply"},0);
+assert.equal(current.supply.die,6);
+assert.equal(current.supply.checked,true);
+await module.api.adjustSupply("up");
+assert.equal(current.supply.die,8);
+assert.equal(current.supply.checked,true);
+assert.equal((await appRef._prepareContext()).canRollSupply,false);
+assert.equal((await appRef._prepareContext()).canReopenSupply,false);
+await correct("reopen","supply");
+assert.equal(current.supply.die,8);
+assert.equal(current.supply.checked,true);
+game.user=p1;
+await module.api.adjustSupply("down");
+await clickWithBonus({ceAction:"supplyDown"},0);
+assert.equal(current.supply.die,8);
+const supplyPlayerContext=await appRef._prepareContext();
+assert.equal(supplyPlayerContext.canDecreaseSupply,false);
+assert.equal(supplyPlayerContext.canIncreaseSupply,false);
+game.user=gm;
+await send("supplyDown",{userId:p1.id,fromGM:true});
+assert.equal(current.supply.die,8,"Remote GM-only adjustments rejected");
+await module.api.newRolls();
+assert.equal(current.supply.checked,false);
+assert.equal(current.supply.die,8);
 p2.character.system.skills.prc.value=0;
 await module.api.setPace("slow");
 await send("assign",{userId:p2.id,field:"exploration0",value:"scout"});
